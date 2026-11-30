@@ -202,3 +202,23 @@ pnpm run player:sea --node-binary /path/to/node
 - Node.js 26+ が必要です。
 - SEA 生成は built-in の `--build-sea` を使用します。
 - player SEA 実行ファイルは `@be-music/player-terminal` の release に添付します。
+
+## Bun macOS 実行ファイル
+
+Bun 1.4.5 を使用します。Universal 版の生成には macOS のコマンドラインツール（`lipo` と `codesign`）も必要です。
+
+```bash
+pnpm run player:bun:universal
+./packages/player-terminal/dist-bun/be-music-player-macos-universal chart.bms
+
+# アーキテクチャを個別に指定
+pnpm run player:bun --target bun-darwin-x64
+pnpm run player:bun --target bun-darwin-arm64
+
+# 出力先を指定
+pnpm run player:bun:universal --output /path/to/be-music-player-macos-universal
+```
+
+Universal 版には x86_64 と arm64 の両スライスを収録し、それぞれのネイティブ音声 addon、デコーダー WASM、gameplay・UI・動画 worker を同梱します。実行先には macOS 13 以降が必要です。Node.js や Bun をインストールする必要はありません。ビルド時に ad-hoc 署名と署名検証を行います。公証は行いません。
+
+Bun での再生には、PCM リングバッファから単一の ScriptProcessor node へ音声を供給する方式を使い、長い譜面でネイティブ音声ソースが蓄積する問題を防ぎます。Node.js では従来の音声バックエンドを使用します。

@@ -212,3 +212,23 @@ pnpm run player:sea --node-binary /path/to/node
 - Requires Node.js 26+.
 - SEA generation uses built-in `--build-sea`.
 - The player SEA executable is attached to the `@be-music/player-terminal` release.
+
+## Bun macOS executables
+
+Build with Bun 1.4.5 and, for the Universal executable, the macOS command-line tools (`lipo` and `codesign`):
+
+```bash
+pnpm run player:bun:universal
+./packages/player-terminal/dist-bun/be-music-player-macos-universal chart.bms
+
+# Build for one architecture
+pnpm run player:bun --target bun-darwin-x64
+pnpm run player:bun --target bun-darwin-arm64
+
+# Choose an output path
+pnpm run player:bun:universal --output /path/to/be-music-player-macos-universal
+```
+
+The Universal executable contains x86_64 and arm64 slices, including the matching native audio addon, decoder WASM, and gameplay, UI, and video workers. The destination Mac must run macOS 13 or later; Node.js and Bun are not required. The build applies an ad-hoc signature and verifies it; it does not notarize the executable.
+
+Bun playback uses one persistent ScriptProcessor node fed by a PCM ring buffer, avoiding the accumulation of native audio sources during long charts. Node.js keeps its existing audio backend.

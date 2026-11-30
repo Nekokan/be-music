@@ -29,7 +29,8 @@
     "replay": "node --conditions=source src/replay-cli.ts",
     "diag:keyboard": "node --conditions=source src/keyboard-diagnostic.ts",
     "diag:gameplay-input": "node --conditions=source src/gameplay-input-diagnostic.ts",
-    "bench": "node --conditions=source scripts/bench.ts"
+    "bench": "node --conditions=source scripts/bench.ts",
+    "build:bun": "bun ../../scripts/build-bun-player.ts"
   },
   "dependencies": {
     "@be-music/chart-audio-renderer": "workspace:*",
