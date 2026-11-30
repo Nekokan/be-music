@@ -154,7 +154,6 @@ export async function createNodeAudioSession({
 
   const sampleRate = toPlaybackSampleRate(background.sampleRate, options.speed ?? 1);
   const samplesPerFrame = mode === 'manual' ? MANUAL_AUDIO_CHUNK_FRAMES : AUTO_AUDIO_CHUNK_FRAMES;
-  const leadTuning = createAudioLeadTuning(options, mode);
   const outputDynamics = createOutputDynamicsConfig(options, sampleRate);
   const output = await createNodeAudioSink({
     sampleRate,
@@ -173,6 +172,7 @@ export async function createNodeAudioSession({
     return undefined;
   }
 
+  const leadTuning = createAudioLeadTuning(options, mode, output.label === 'node-webaudio-script-stream');
   const eventPlaybackMap = buildEventPlaybackMap(resolved);
   onLoadProgress?.({
     ratio: 1,
@@ -577,9 +577,9 @@ async function playMixedPCMThroughOutput(params: {
       continue;
     }
 
-    const mixStartedAtMs = performance.now();
     await waitForPlaybackRealtime(output, playhead, playbackSampleRate, outputStartSeconds, shouldStop, adaptiveLeadMs);
 
+    const mixStartedAtMs = performance.now();
     const backgroundEnded = playhead >= background.left.length;
     if (isDraining() && backgroundEnded && activeVoices.length === 0) {
       break;
@@ -650,10 +650,6 @@ async function playMixedPCMThroughOutput(params: {
     playhead += chunkFrames;
 
     const writable = output.write(chunk);
-    if (!writable) {
-      await output.waitWritable(shouldStop);
-    }
-
     const mixDurationMs = Math.max(0, performance.now() - mixStartedAtMs);
     adaptiveLeadMs = resolveAdaptiveLeadMs(
       adaptiveLeadMs,
@@ -662,6 +658,7 @@ async function playMixedPCMThroughOutput(params: {
       mixDurationMs,
       activeVoices.length,
     );
+    if (!writable) await output.waitWritable(shouldStop);
   }
 
   if (shouldStop()) {
@@ -732,10 +729,16 @@ function resolveAdaptiveLeadMs(
   return Math.min(safeMaxLeadMs, nextLeadMs);
 }
 
-function createAudioLeadTuning(options: PlayerOptions, mode: 'auto' | 'manual'): AudioLeadTuning {
-  const defaultBaseLeadMs = mode === 'manual' ? MANUAL_AUDIO_TARGET_LEAD_MS : AUTO_AUDIO_TARGET_LEAD_MS;
+function createAudioLeadTuning(
+  options: PlayerOptions,
+  mode: 'auto' | 'manual',
+  scriptStream: boolean,
+): AudioLeadTuning {
+  let defaultBaseLeadMs = mode === 'manual' ? MANUAL_AUDIO_TARGET_LEAD_MS : AUTO_AUDIO_TARGET_LEAD_MS;
+  if (scriptStream) defaultBaseLeadMs = mode === 'manual' ? 30 : 100;
+  const defaultMaxLeadMs = scriptStream ? (mode === 'manual' ? 60 : 150) : AUDIO_TARGET_LEAD_MAX_MS;
   const baseLeadMs = resolvePositiveNumberOption(options.audioLeadMs, defaultBaseLeadMs);
-  const maxLeadMs = Math.max(baseLeadMs, resolvePositiveNumberOption(options.audioLeadMaxMs, AUDIO_TARGET_LEAD_MAX_MS));
+  const maxLeadMs = Math.max(baseLeadMs, resolvePositiveNumberOption(options.audioLeadMaxMs, defaultMaxLeadMs));
   const stepUpMs = resolvePositiveNumberOption(options.audioLeadStepUpMs, AUDIO_TARGET_LEAD_STEP_UP_MS);
   const stepDownMs = resolvePositiveNumberOption(options.audioLeadStepDownMs, AUDIO_TARGET_LEAD_STEP_DOWN_MS);
   return {

@@ -144,6 +144,7 @@ async function loadVideoAsFrameSource(
   videoBGAStreaming = true,
   signal?: AbortSignal,
   preserveVideoBorders = false,
+  previewOnly = false,
 ): Promise<FrameSource | undefined> {
   throwIfAborted(signal);
   const frames: TimedANSIFrame[] = [];
@@ -151,22 +152,6 @@ async function loadVideoAsFrameSource(
     kind: 'video',
     frames,
     durationSeconds: undefined,
-  };
-
-  let settleFirstFrame: ((hasFrame: boolean) => void) | undefined;
-  let rejectFirstFrame: ((error: unknown) => void) | undefined;
-  let firstFrameSettled = false;
-  const firstFramePromise = new Promise<boolean>((resolve, reject) => {
-    settleFirstFrame = resolve;
-    rejectFirstFrame = reject;
-  });
-
-  const settleHasFirstFrame = (hasFrame: boolean): void => {
-    if (firstFrameSettled) {
-      return;
-    }
-    firstFrameSettled = true;
-    settleFirstFrame?.(hasFrame);
   };
 
   const appendFrame = (frame: { seconds: number; width: number; height: number; rgba: Uint8Array }): void => {
@@ -187,7 +172,7 @@ async function loadVideoAsFrameSource(
     });
   };
 
-  if (!videoBGAStreaming) {
+  if (!videoBGAStreaming || previewOnly) {
     const decoded = await decodeVideoFramesStream(
       videoPath,
       (frame) => {
@@ -195,6 +180,7 @@ async function loadVideoAsFrameSource(
       },
       signal,
       {
+        stopAfterFirstFrame: previewOnly,
         onReady: (info) => {
           source.durationSeconds = info.durationSeconds;
         },
@@ -207,92 +193,67 @@ async function loadVideoAsFrameSource(
     return frames.length > 0 ? source : undefined;
   }
 
-  void decodeVideoFramesStream(
-    videoPath,
-    (frame) => {
-      appendFrame(frame);
-      settleHasFirstFrame(true);
-    },
-    signal,
-    {
-      onReady: (info) => {
-        source.durationSeconds = info.durationSeconds;
-      },
-      stopAfterFirstFrame: true,
-    },
-  )
-    .then((decoded) => {
-      if (decoded) {
-        source.durationSeconds = decoded.durationSeconds;
-      }
-      settleHasFirstFrame(frames.length > 0);
-    })
-    .catch((error) => {
-      if (isAbortError(error)) {
-        if (!firstFrameSettled) {
-          firstFrameSettled = true;
-          rejectFirstFrame?.(error);
-        }
-        return;
-      }
-      settleHasFirstFrame(false);
-    });
-
-  const hasFirstFrame = await firstFramePromise;
-  throwIfAborted(signal);
-  if (!hasFirstFrame) {
-    return undefined;
-  }
-
-  let streamingStarted = false;
-  source.ensureStreaming = () => {
-    if (streamingStarted) {
-      return;
+  const prebufferSeconds = 2;
+  let started = false;
+  let requestedSeconds = -Infinity;
+  let releaseBuffer: (() => void) | undefined;
+  let bufferedThroughSeconds = 0;
+  const continueIfNeeded = (): void => {
+    if (started && requestedSeconds >= bufferedThroughSeconds - prebufferSeconds) {
+      releaseBuffer?.();
+      releaseBuffer = undefined;
     }
-    streamingStarted = true;
-    void (async () => {
-      let skipFrameCount = frames.length;
-      try {
-        throwIfAborted(signal);
-        const decoded = await decodeVideoFramesToSourceFramesInWorker(
-          videoPath,
-          mode,
-          (frame) => {
-            if (skipFrameCount > 0) {
-              skipFrameCount -= 1;
-              return;
-            }
-            frames.push({
-              seconds: frame.seconds,
-              frame: {
-                width: frame.width,
-                height: frame.height,
-                rgb: frame.rgb,
-                opaqueMask: frame.opaqueMask,
-                ...(frame.alpha ? { alpha: frame.alpha } : {}),
-              },
-            });
-          },
-          signal,
-          {
-            preserveVideoBorders,
-            onReady: (info) => {
-              source.durationSeconds = info.durationSeconds;
-            },
-          },
-        );
-        if (decoded) {
-          source.durationSeconds = decoded.durationSeconds;
-        }
-      } catch (error) {
-        if (isAbortError(error)) {
-          return;
-        }
-      }
-    })();
+  };
+  source.ensureStreaming = () => {
+    started = true;
+    continueIfNeeded();
+  };
+  source.updateStreamingPosition = (seconds) => {
+    requestedSeconds = Math.max(requestedSeconds, seconds);
+    continueIfNeeded();
   };
 
-  return source;
+  await new Promise<void>((resolve, reject) => {
+    void decodeVideoFramesToSourceFramesInWorker(
+      videoPath,
+      mode,
+      ({ seconds, ...frame }) => frames.push({ seconds, frame }),
+      signal,
+      {
+        preserveVideoBorders,
+        onReady: (info) => {
+          source.durationSeconds = info.durationSeconds;
+        },
+        prebuffer: {
+          seconds: prebufferSeconds,
+          waitForPlayback: (seconds) => {
+            resolve();
+            bufferedThroughSeconds = seconds;
+            return new Promise<void>((continueDecoding) => {
+              releaseBuffer = continueDecoding;
+              continueIfNeeded();
+            });
+          },
+        },
+      },
+    )
+      .then(
+        (decoded) => {
+          if (decoded) source.durationSeconds = decoded.durationSeconds;
+          resolve();
+        },
+        (error: unknown) => {
+          if (isAbortError(error)) reject(error);
+          else resolve();
+        },
+      )
+      .finally(() => {
+        releaseBuffer?.();
+        releaseBuffer = undefined;
+      });
+  });
+  throwIfAborted(signal);
+  return frames.length > 0 ? source : undefined;
 }
 
 export async function loadTerminalImageSourceFrame(
@@ -309,7 +270,7 @@ export async function loadTerminalImageSourceFrame(
   if (imageFrame) {
     return createStaticFrameSource(imageFrame);
   }
-  return loadVideoAsFrameSource(resolved, 'base', true, signal);
+  return loadVideoAsFrameSource(resolved, 'base', true, signal, false, true);
 }
 
 export async function resolveMediaPath(

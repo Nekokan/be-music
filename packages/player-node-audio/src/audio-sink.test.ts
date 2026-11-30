@@ -179,9 +179,9 @@ describe('audio-sink', () => {
   });
 
   test.each([
-    [256, 256],
-    [300, 512],
-    [Number.NaN, 1024],
+    [256, 2048],
+    [300, 2048],
+    [Number.NaN, 2048],
     [32768, 16384],
   ])('selects a supported native buffer size for %s requested frames', async (requested, expected) => {
     vi.stubGlobal('Bun', {});

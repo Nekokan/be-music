@@ -18,6 +18,7 @@ test.each([
     { stopAfterFirstFrame: true },
   );
   expect(decoded).toMatchObject({ codecName, frameCount: 1 });
+  if (codecName === 'hevc') expect(decoded?.durationSeconds).toBeCloseTo(2);
   expect(frames[0]).toMatchObject({ width: 16, height: 16 });
   expect(frames[0]!.rgba[0]).toBeGreaterThan(240);
   expect(frames[0]!.rgba[1]).toBeLessThan(10);
@@ -44,3 +45,42 @@ test.each([false, true])(
     }
   },
 );
+
+test('pauses the real video worker at its buffer limit and resumes the same decode', async () => {
+  const frames: number[] = [];
+  let markBuffered!: (seconds: number) => void;
+  const buffered = new Promise<number>((resolve) => {
+    markBuffered = resolve;
+  });
+  let resume!: () => void;
+  const waitForResume = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const abort = new AbortController();
+  const decode = decodeVideoFramesToSourceFramesInWorker(
+    resolve(import.meta.dirname, '../../../test/fixtures/bga-bordered.webm'),
+    'base',
+    (frame) => frames.push(frame.seconds),
+    abort.signal,
+    {
+      prebuffer: {
+        seconds: 0.5,
+        waitForPlayback: (seconds) => {
+          markBuffered(seconds);
+          return waitForResume;
+        },
+      },
+    },
+  );
+  try {
+    const bufferSeconds = await Promise.race([buffered, decode.then(() => -1)]);
+    expect(bufferSeconds).toBeGreaterThanOrEqual(0.5);
+    expect(frames).toEqual([0, bufferSeconds]);
+    resume();
+    expect(await decode).toMatchObject({ frameCount: 2 });
+  } finally {
+    resume();
+    abort.abort();
+    await decode.catch(() => undefined);
+  }
+});

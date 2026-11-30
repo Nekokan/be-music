@@ -174,7 +174,7 @@ The lane mode comes from the channels in use (see [Automatic lane mode determina
 - Video BGA is decoded with `@uwx/libav.js-fat`.
   - Supported codecs: `mpeg1video`, `h264`, `mjpeg`
   - Does not decode audio tracks.
-  - By default, playback starts after the first frame is acquired, and the remaining frames are decoded gradually in the background.
+  - By default, the decoder buffers up to two seconds of video during loading, then decodes more as the chart clock advances.
   - Add `--no-video-bga-streaming` to revert to the old method of decoding all frames before playback.
 
 ## Settings/Cache/Log
@@ -232,3 +232,5 @@ pnpm run player:bun:universal --output /path/to/be-music-player-macos-universal
 The Universal executable contains x86_64 and arm64 slices, including the matching native audio addon, decoder WASM, and gameplay, UI, and video workers. The destination Mac must run macOS 13 or later; Node.js and Bun are not required. The build applies an ad-hoc signature and verifies it; it does not notarize the executable.
 
 Bun playback uses one persistent ScriptProcessor node fed by a PCM ring buffer, avoiding the accumulation of native audio sources during long charts. Node.js keeps its existing audio backend.
+
+On Bun, the audio mixer defaults to 30 ms of lead for manual play and 100 ms for autoplay. The adaptive limits are 60 ms and 150 ms, respectively. More buffering helps prevent dropouts during short CPU stalls and can increase the delay before manual key sounds are heard.

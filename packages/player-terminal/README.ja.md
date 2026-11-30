@@ -222,3 +222,5 @@ pnpm run player:bun:universal --output /path/to/be-music-player-macos-universal
 Universal 版には x86_64 と arm64 の両スライスを収録し、それぞれのネイティブ音声 addon、デコーダー WASM、gameplay・UI・動画 worker を同梱します。実行先には macOS 13 以降が必要です。Node.js や Bun をインストールする必要はありません。ビルド時に ad-hoc 署名と署名検証を行います。公証は行いません。
 
 Bun での再生には、PCM リングバッファから単一の ScriptProcessor node へ音声を供給する方式を使い、長い譜面でネイティブ音声ソースが蓄積する問題を防ぎます。Node.js では従来の音声バックエンドを使用します。
+
+Bun のミキサーは、既定で手動演奏では 30 ms、AUTO では 100 ms 先まで音声を用意します。負荷に応じて先読みを増やす場合の上限は、それぞれ 60 ms と 150 ms です。短時間の CPU 負荷で音が途切れにくくなる一方、手動演奏ではキーを押してから音が鳴るまでの遅延が増える場合があります。

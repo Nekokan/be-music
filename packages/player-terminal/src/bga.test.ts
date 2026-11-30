@@ -13,7 +13,11 @@ import {
   loadStageFileANSILines,
   loadTerminalANSIImage,
 } from './bga.ts';
-import { decodeVideoFramesStream, decodeVideoFramesToSourceFramesInWorker } from './bga-video.ts';
+import {
+  decodeVideoFramesStream,
+  decodeVideoFramesToSourceFramesInWorker,
+  type DecodedSourceVideoFrame,
+} from './bga-video.ts';
 
 vi.mock('./bga-video.ts', () => ({
   decodeVideoFramesStream: vi.fn(
@@ -59,9 +63,9 @@ vi.mock('./bga-video.ts', () => ({
     async (
       videoPath: string,
       _mode: 'base' | 'layer',
-      onFrame: (frame: unknown) => void,
+      onFrame: (frame: DecodedSourceVideoFrame) => void,
       _signal: AbortSignal | undefined,
-      options?: { onReady?: (info: { codecName: 'mpeg1video' | 'h264' | 'mjpeg'; durationSeconds?: number }) => void },
+      options?: Parameters<typeof decodeVideoFramesToSourceFramesInWorker>[4],
     ) => {
       const hasBlackBorder = videoPath.includes('bordered');
       const isPortrait = videoPath.includes('portrait');
@@ -756,65 +760,34 @@ describe('player bga', () => {
     }
   });
 
-  test('player bga: returns after the first decoded video frame and only streams later frames after startStreaming', async () => {
+  test('player bga: prebuffers video and continues the same worker at chart time', async () => {
     const baseDir = await mkdtemp(join(tmpdir(), 'be-music-bga-video-stream-'));
-    let releaseRemainingFrames: (() => void) | undefined;
+    let releasePrebuffer: (() => void) | undefined;
+    const moreFrames = vi.fn();
     try {
       await writeFile(join(baseDir, 'streaming.mp4'), '');
       const initialDecodeCallCount = decodeVideoFramesStreamMock.mock.calls.length;
       const initialWorkerDecodeCallCount = decodeVideoFramesToSourceFramesInWorkerMock.mock.calls.length;
-      decodeVideoFramesStreamMock.mockImplementationOnce(async (_videoPath, onFrame, _signal, options) => {
-        options?.onReady?.({
-          codecName: 'h264',
-          durationSeconds: 2.5,
-        });
-        onFrame({
-          seconds: 0,
-          width: 320,
-          height: 240,
-          rgba: createSolidVideoRGBA(320, 240, { r: 255, g: 0, b: 0 }),
-        });
-        await new Promise<void>((resolve) => {
-          releaseRemainingFrames = resolve;
-        });
-        onFrame({
-          seconds: 1,
-          width: 320,
-          height: 240,
-          rgba: createSolidVideoRGBA(320, 240, { r: 0, g: 255, b: 0 }),
-        });
-        return {
-          codecName: 'h264',
-          frameCount: 1,
-          durationSeconds: 2.5,
-        };
-      });
       decodeVideoFramesToSourceFramesInWorkerMock.mockImplementationOnce(
         async (_videoPath, _mode, onFrame, _signal, options) => {
-          options?.onReady?.({
-            codecName: 'h264',
-            durationSeconds: 2.5,
-          });
-          onFrame({
-            seconds: 0,
+          const frame = (seconds: number, r: number, g: number, b: number) => ({
+            seconds,
             width: 320,
             height: 240,
-            ...createSolidSourceVideoFrame(320, 240, { r: 255, g: 0, b: 0 }),
+            ...createSolidSourceVideoFrame(320, 240, { r, g, b }),
           });
+          options?.onReady?.({ codecName: 'h264', durationSeconds: 6 });
+          onFrame(frame(0, 255, 0, 0));
           await new Promise<void>((resolve) => {
-            releaseRemainingFrames = resolve;
+            releasePrebuffer = resolve;
           });
-          onFrame({
-            seconds: 1,
-            width: 320,
-            height: 240,
-            ...createSolidSourceVideoFrame(320, 240, { r: 0, g: 255, b: 0 }),
-          });
-          return {
-            codecName: 'h264',
-            frameCount: 2,
-            durationSeconds: 2.5,
-          };
+          onFrame(frame(1, 0, 255, 0));
+          onFrame(frame(2, 0, 0, 255));
+          await options?.prebuffer?.waitForPlayback(2);
+          onFrame(frame(3, 1, 1, 1));
+          await options?.prebuffer?.waitForPlayback(3);
+          moreFrames();
+          return { codecName: 'h264', frameCount: 4, durationSeconds: 6 };
         },
       );
 
@@ -822,28 +795,20 @@ describe('player bga', () => {
       json.metadata.bpm = 120;
       json.resources.bmp['01'] = 'streaming.mp4';
       json.events = [{ measure: 0, channel: '04', position: [1, 2], value: '01' }];
-
-      const rendererPromise = createBgaANSIRenderer(json, {
-        baseDir,
-        width: 40,
-        height: 20,
-      });
-      const readyState = await resolvePromiseState(rendererPromise, 50);
-      expect(readyState).toBe('ready');
-
-      const renderer = await rendererPromise;
-      expect(renderer?.playbackEndSeconds).toBeCloseTo(3.5, 6);
-      expect(parseANSIPixels(renderer?.getANSILines(1.1) ?? [])[10]?.[20]).toEqual({ r: 255, g: 0, b: 0 });
-      expect(decodeVideoFramesStreamMock.mock.calls.length - initialDecodeCallCount).toBe(1);
-
-      renderer?.startStreaming();
+      const rendererPromise = createBgaANSIRenderer(json, { baseDir, width: 40, height: 20 });
+      expect(await resolvePromiseState(rendererPromise, 50)).toBe('pending');
+      releasePrebuffer?.();
+      const renderer = (await rendererPromise)!;
+      expect(renderer.playbackEndSeconds).toBeCloseTo(7, 6);
+      expect(parseANSIPixels(renderer.getANSILines(1.1) ?? [])[10]?.[20]).toEqual({ r: 255, g: 0, b: 0 });
+      expect(parseANSIPixels(renderer.getANSILines(2.1) ?? [])[10]?.[20]).toEqual({ r: 0, g: 255, b: 0 });
+      expect(moreFrames).not.toHaveBeenCalled();
+      renderer.startStreaming();
+      await vi.waitFor(() => expect(moreFrames).toHaveBeenCalledOnce());
+      expect(decodeVideoFramesStreamMock.mock.calls.length - initialDecodeCallCount).toBe(0);
       expect(decodeVideoFramesToSourceFramesInWorkerMock.mock.calls.length - initialWorkerDecodeCallCount).toBe(1);
-      releaseRemainingFrames?.();
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(parseANSIPixels(renderer?.getANSILines(2.1) ?? [])[10]?.[20]).toEqual({ r: 0, g: 255, b: 0 });
     } finally {
-      releaseRemainingFrames?.();
+      releasePrebuffer?.();
       await rm(baseDir, { recursive: true, force: true });
     }
   });

@@ -22,6 +22,7 @@ export interface VideoFrameSource {
   frames: TimedANSIFrame[];
   durationSeconds?: number;
   ensureStreaming?: () => void;
+  updateStreamingPosition?: (seconds: number) => void;
 }
 
 export type FrameSource = StaticFrameSource | VideoFrameSource;
@@ -151,6 +152,7 @@ export function mapFrameSource(source: FrameSource, transform: (frame: ANSIFrame
       return source.durationSeconds;
     },
     ensureStreaming: () => source.ensureStreaming?.(),
+    updateStreamingPosition: (seconds) => source.updateStreamingPosition?.(seconds),
     get frames() {
       for (let index = mappedFrames.length; index < source.frames.length; index += 1) {
         const upstream = source.frames[index]!;
@@ -182,6 +184,7 @@ export function selectFrameFromSource(source: FrameSource | undefined, seconds: 
     };
   }
 
+  source.updateStreamingPosition?.(seconds);
   if (source.frames.length === 0) {
     return {
       frame: undefined,

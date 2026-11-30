@@ -8,6 +8,7 @@ interface VideoDecodeWorkerInitData {
   mode: FrameMode;
   stopAfterFirstFrame: boolean;
   preserveVideoBorders: boolean;
+  prebufferSeconds?: number;
 }
 
 const port = parentPort;
@@ -34,15 +35,14 @@ async function bootstrap(): Promise<void> {
   }
 
   const abortController = new AbortController();
-  port.on('message', (message: unknown) => {
-    if (
-      typeof message === 'object' &&
-      message !== null &&
-      'kind' in message &&
-      message.kind === 'abort' &&
-      !abortController.signal.aborted
-    ) {
-      abortController.abort(createAbortError());
+  let continueDecoding: (() => void) | undefined;
+  let bufferLimitSeconds = initData.prebufferSeconds ?? Infinity;
+  let framesSinceBufferLimit = 0;
+  port.on('message', (message: { kind?: string } | null) => {
+    if (message?.kind === 'abort') abortController.abort(createAbortError());
+    if (message?.kind === 'abort' || message?.kind === 'continue') {
+      continueDecoding?.();
+      continueDecoding = undefined;
     }
   });
 
@@ -51,9 +51,14 @@ async function bootstrap(): Promise<void> {
       initData.videoPath,
       (frame) => {
         const sourceFrame = convertDecodedVideoFrameToSourceFrame(frame, initData.mode, initData.preserveVideoBorders);
+        framesSinceBufferLimit += 1;
+        const bufferLimitReached =
+          initData.prebufferSeconds !== undefined &&
+          (frame.seconds >= bufferLimitSeconds || framesSinceBufferLimit >= 90);
         postMessage(
           {
             kind: 'frame',
+            bufferLimitReached,
             frame: {
               seconds: frame.seconds,
               width: sourceFrame.width,
@@ -69,6 +74,13 @@ async function bootstrap(): Promise<void> {
             ...(sourceFrame.alpha ? [sourceFrame.alpha.buffer as ArrayBuffer] : []),
           ],
         );
+        if (bufferLimitReached) {
+          framesSinceBufferLimit = 0;
+          bufferLimitSeconds = frame.seconds + 1;
+          return new Promise<void>((resolve) => {
+            continueDecoding = resolve;
+          });
+        }
       },
       abortController.signal,
       {

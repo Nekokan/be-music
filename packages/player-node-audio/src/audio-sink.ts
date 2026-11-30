@@ -127,16 +127,24 @@ export async function createNodeAudioSink(options: AudioSinkCreateOptions): Prom
 
 function createNodeWebAudioScriptSink(context: WebAudioContextLike, options: AudioSinkCreateOptions): AudioSink {
   const channels = Math.max(1, Math.floor(options.channels));
-  const bufferSize = resolveScriptProcessorBufferSize(options.samplesPerFrame);
+  // Give the Bun callback more time to deliver each block when the gameplay worker is busy.
+  const minimumBufferSeconds = options.mode === 'manual' ? 0.01 : 0.04;
+  const bufferSize = resolveScriptProcessorBufferSize(
+    Math.max(options.samplesPerFrame || 0, options.sampleRate * minimumBufferSeconds),
+  );
   // node-web-audio-api currently rejects zero input channels even though this source-only node never reads input.
   const node = context.createScriptProcessor!(bufferSize, 1, channels);
   const capacity = Math.max(bufferSize * 8, Math.ceil(options.sampleRate * 0.25));
   const leftRing = new Float32Array(capacity);
   const rightRing = new Float32Array(capacity);
   const errorListeners = new Set<() => void>();
-  const highWaterFrames = Math.max(bufferSize, Math.ceil((options.sampleRate * WEBAUDIO_HIGH_WATER_MS) / 1000));
+  const highWaterFrames = Math.max(
+    bufferSize * 4,
+    Math.ceil(options.sampleRate * 0.15),
+    Math.ceil((options.sampleRate * WEBAUDIO_HIGH_WATER_MS) / 1000),
+  );
   const lowWaterFrames = Math.max(
-    bufferSize,
+    bufferSize * 2,
     Math.min(highWaterFrames - 1, Math.ceil((options.sampleRate * WEBAUDIO_LOW_WATER_MS) / 1000)),
   );
   let readIndex = 0;
@@ -197,8 +205,7 @@ function createNodeWebAudioScriptSink(context: WebAudioContextLike, options: Aud
     if (frameCount <= 0) {
       return true;
     }
-    // The producer observes a 64 ms high-water mark while the ring holds at least 250 ms, so a normal write cannot
-    // overflow. Refuse an anomalously large write rather than overwrite audio which has not played yet.
+    // Refuse an anomalously large write rather than overwrite audio that has not played yet.
     if (frameCount > capacity - queuedFrameCount) {
       emitError();
       return false;
