@@ -126,6 +126,7 @@ The original BM98-era core BMS specifications do not define landmine damage as p
 - Browser Native, Canvas, LR2 and beatoraja scenes keep `07` and `0A` independent, including their clear cues and NONSTOP stage stacks. The skin frame exposes them as `layer` and `layer2`. A video BMP reused on multiple tracks receives separate video playheads, and pause/resume and seek include both overlays.
 - [x] Treat black (`#000000`) as a transparent color in layer (`07`)
 - [x] Apply the same transparency rules to layer2 (`0A`) as layer (`07`)
+- On these layers, JPEG images (`.jpg` and `.jpeg`) become transparent only where the decoded RGB is exactly `#000000`.
 - [x] Handle BGA images assuming a 256x256 canvas
 - [x] Do not normally scale BGA images
 - [x] Images smaller than 256x256 aligned on the center of the X axis / top aligned on the Y axis
