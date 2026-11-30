@@ -14,6 +14,10 @@ const PLAY_PROGRESS_GROOVE_MARKER = '\u001b[38;2;18;18;18m┃\u001b[0m';
 function renderOutputRaw(
   notes: Array<{ channel: string; beat: number; seconds: number; endBeat?: number }>,
   options: {
+    title?: string;
+    subtitle?: string;
+    artist?: string;
+    subartist?: string;
     chartText?: string;
     chartOptions?: ChartOptionState;
     currentBeat?: number;
@@ -42,7 +46,10 @@ function renderOutputRaw(
     const tui = new PlayerTUI({
       mode: 'AUTO',
       laneDisplayMode: options.laneDisplayMode ?? '5 KEY SP',
-      title: 'test',
+      title: options.title ?? 'test',
+      subtitle: options.subtitle,
+      artist: options.artist,
+      subartist: options.subartist,
       lanes: options.lanes ?? [{ channel: '11', key: 'z' }],
       speed: 1,
       highSpeed: options.highSpeed ?? 1,
@@ -593,6 +600,28 @@ test('generic channel 16 and 17 notes use normal white keys rather than scratch 
   expect(output).toContain('\u001b[38;2;255;255;255;4m');
   expect(output).not.toContain('\u001b[38;2;255;95;95;4m');
   expect(output).not.toContain('\u001b[38;2;95;135;255;4m');
+});
+
+test('shows subtitle and subartist in gray after their primary metadata', () => {
+  const lines = renderOutputRaw([], {
+    title: 'Title',
+    subtitle: ' 差分 ',
+    artist: 'Artist',
+    subartist: '\u001b[31mMovie\u0007',
+  });
+  expect(lines.join('\n')).toContain(
+    'Title \u001b[38;2;160;160;160m差分\u001b[0m / Artist \u001b[38;2;160;160;160mMovie\u001b[0m',
+  );
+  expect(lines.join('\n')).not.toContain('\u001b[31mMovie');
+});
+
+test('omits blank secondary metadata and displays credits when the artist is missing', () => {
+  expect(renderOutputRaw([], { title: 'Title', subtitle: ' ', artist: 'Artist', subartist: '' }).join('\n')).toContain(
+    'Title / Artist',
+  );
+  expect(renderOutputRaw([], { title: 'Title', subartist: 'Movie' }).join('\n')).toContain(
+    'Title / \u001b[38;2;160;160;160mMovie\u001b[0m',
+  );
 });
 
 test('chart text is visible as plain data and empty selections clear it without interpreting controls', () => {

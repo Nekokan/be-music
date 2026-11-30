@@ -133,6 +133,7 @@ The engine converts that timestamp back to the playback clock so a key press tha
 ## TUI rendering
 
 The TUI displays song metadata, mode, BPM/SCROLL/STOP status, progress, current measure, judgment window, high-speed, score counters, FAST/SLOW, lane body, judge/combo state, input labels, groove gauge, BGA, and optional audio debug lines.
+The gameplay header shows the subtitle after the title and additional credits after the artist, both in gray when present.
 The default target refresh rate is `60fps`; `--tui-fps <value>` accepts any positive value.
 
 The UI worker receives compact frame patches instead of full frame payloads whenever possible.

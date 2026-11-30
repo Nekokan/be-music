@@ -10,6 +10,7 @@ import {
 } from '@be-music/player-engine/display';
 import type { PlayerUICommand, PlayerUIFramePayload } from '@be-music/player-engine/signals';
 import { PlayerTUI } from '../tui.ts';
+import { resolveChartSubartist } from '../chart-metadata.ts';
 import { supportsKittyGraphicsProtocol } from '../tui/kitty-graphics.ts';
 import { estimateBgaANSIDisplaySize as resolveBGADisplaySize, resolveLaneWidths } from '../tui/layout.ts';
 import { createDeferredUIFlush } from './deferred-ui-flush.ts';
@@ -89,7 +90,9 @@ async function bootstrap(): Promise<void> {
     mode: initData.mode,
     laneDisplayMode: initData.laneDisplayMode,
     title: initData.json.metadata.title ?? 'Untitled',
+    subtitle: initData.json.metadata.subtitle,
     artist: initData.json.metadata.artist,
+    subartist: resolveChartSubartist(initData.json),
     genre: initData.json.metadata.genre,
     player: initData.json.bms.player,
     rank: resolveDisplayedJudgeRankValue(resolvedChart),
