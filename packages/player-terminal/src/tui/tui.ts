@@ -47,6 +47,7 @@ import {
   INVISIBLE_LONG_NOTE_HEAD_SYMBOL,
   INVISIBLE_LONG_NOTE_BODY_SYMBOL,
   INVISIBLE_LONG_NOTE_TAIL_SYMBOL,
+  PMS_NOTE_COLORS,
   renderLaneRow,
   renderInputKeyRows,
   renderJudgeComboLine,
@@ -834,6 +835,7 @@ export class PlayerTUI {
     lines.push('');
     const laneLines: string[] = [];
     const genericKeys = this.options.laneDisplayMode.endsWith(' KEY GENERIC');
+    const noteColors = !genericKeys && this.options.laneDisplayMode.startsWith('9 KEY') ? PMS_NOTE_COLORS : undefined;
     const colorChannels = genericKeys ? this.laneChannels.map(() => '11') : this.laneChannels;
     if (showLaneChannels) {
       laneLines.push(
@@ -864,6 +866,7 @@ export class PlayerTUI {
             this.options.noteHeight,
             laneHighlightRatios,
             genericKeys ? colorChannels : gridSourceChannels[rowIndex],
+            noteColors,
           ),
         );
         continue;
@@ -878,6 +881,7 @@ export class PlayerTUI {
             this.options.noteHeight,
             laneHighlightRatios,
             genericKeys ? colorChannels : gridSourceChannels[rowIndex],
+            noteColors,
           ),
         );
         continue;
@@ -891,6 +895,8 @@ export class PlayerTUI {
           this.options.noteHeight,
           laneHighlightRatios,
           genericKeys ? colorChannels : gridSourceChannels[rowIndex],
+          true,
+          noteColors,
         ),
       );
     }

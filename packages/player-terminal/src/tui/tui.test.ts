@@ -31,6 +31,7 @@ function renderOutputRaw(
     highSpeed?: number;
     visibleNotesLimit?: number;
     noteHeight?: TUINoteHeight;
+    measureBoundariesBeats?: number[];
     scrollTimeline?: Array<{ beat: number; speed: number }>;
     speedTimeline?: Array<{ beat: number; speed: number }>;
   } = {},
@@ -56,6 +57,7 @@ function renderOutputRaw(
       visibleNotesLimit: options.visibleNotesLimit,
       noteHeight: options.noteHeight,
       judgeWindowMs: 100,
+      measureBoundariesBeats: options.measureBoundariesBeats,
       splitAfterIndex: options.splitAfterIndex,
       scrollTimeline: options.scrollTimeline,
       speedTimeline: options.speedTimeline,
@@ -580,6 +582,36 @@ describe('player-terminal', () => {
       expect(stripANSI(formatJudgeComboDisplay('GREAT', 0, NOW_MS, false))).not.toMatch(/GREAT\s+\d/);
     });
   });
+});
+
+test.each([
+  ['9 KEY (PMS-STD)', '11 12 13 14 15 22 23 24 25'],
+  ['9 KEY (PMS-COMPAT)', '11 12 13 14 15 16 17 18 19'],
+])('colors each lane from left to right in %s', (laneDisplayMode, channelList) => {
+  const channels = channelList.split(' ');
+  const lanes = channels.map((channel) => ({ channel, key: 'z' }));
+  const lines = renderOutputRaw(
+    [0, 0.5, 1].flatMap((beat) => channels.map((channel) => ({ channel, beat, seconds: beat / 2 }))),
+    { laneDisplayMode, lanes, measureBoundariesBeats: [0.8] },
+  );
+  const colors = [
+    '255;255;255',
+    '255;215;95',
+    '95;215;95',
+    '95;135;255',
+    '255;95;95',
+    '95;135;255',
+    '95;215;95',
+    '255;215;95',
+    '255;255;255',
+  ];
+  const notesByRow = lines
+    // eslint-disable-next-line no-control-regex
+    .map((line) => [...line.matchAll(/\u001b\[38;2;(\d+;\d+;\d+);4m/g)].map((match) => match[1]))
+    .filter((row) => row.length > 0);
+  // Regular grid, measure line, and judge line.
+  expect(notesByRow).toEqual([colors, colors, colors]);
+  expect(lines.some((line) => line.includes('┬') && line.includes('\u001b[38;2;255;215;95;4m'))).toBe(true);
 });
 
 test('generic channel 16 and 17 notes use normal white keys rather than scratch or FREE ZONE colors', () => {
