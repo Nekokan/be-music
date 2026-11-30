@@ -128,6 +128,7 @@ The original BM98-era core BMS specifications do not define landmine damage as p
 - [x] Apply the same transparency rules to layer2 (`0A`) as layer (`07`)
 - On these layers, JPEG images (`.jpg` and `.jpeg`) become transparent only where the decoded RGB is exactly `#000000`.
 - [x] Handle BGA images assuming a 256x256 canvas
+- Web and terminal players decode Windows RLE4 and RLE8 BMP images. Pixels skipped by the RLE stream use palette index 0, and each BGA plane applies its usual transparency rules. [Microsoft BMP compression specification](https://learn.microsoft.com/en-us/windows/win32/gdi/bitmap-compression)
 - [x] Do not normally scale BGA images
 - [x] Images smaller than 256x256 aligned on the center of the X axis / top aligned on the Y axis
 - [x] Images larger than 256x256 (long edge over 256) and videos are stretched over the BGA frame, as in LR2 and beatoraja

@@ -3,3 +3,5 @@
 ---
 
 Make pure-black pixels in JPEG BGA layers transparent during BMS playback so the underlying BGA shows through.
+
+Render RLE4 and RLE8 BMPs correctly in BGA by decoding their compressed pixels before applying the plane's transparency rules.

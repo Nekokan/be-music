@@ -1,5 +1,6 @@
 import { extname } from 'node:path';
 import { decode as decodeBmpFast } from 'fast-bmp';
+import { decodeRleBMPToRGBA8 } from '@be-music/shared-utils/bmp';
 import { decodePNGToRGBA8 } from '@be-music/shared-utils/png';
 import jpeg from 'jpeg-js';
 
@@ -66,6 +67,9 @@ function decodeJPEG(buffer: Buffer): DecodedImage {
 }
 
 function decodeBMP(buffer: Buffer): DecodedImage {
+  const rle = decodeRleBMPToRGBA8(buffer);
+  if (rle) return { ...rle, format: 'bmp', hasAlphaChannel: false };
+
   const bitsPerPixel = readBMPBitsPerPixel(buffer);
   if (bitsPerPixel <= 8) {
     return decodeIndexedBMP(buffer, bitsPerPixel);

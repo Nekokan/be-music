@@ -1,4 +1,5 @@
 import * as pngAPI from '@be-music/shared-utils/png';
+import * as bmpAPI from '@be-music/shared-utils/bmp';
 import * as hashAPI from '@be-music/shared-utils/hash';
 import * as asyncAPI from '@be-music/shared-utils/async';
 import * as cliAPI from '@be-music/shared-utils/cli';
@@ -11,6 +12,10 @@ const BENCH_PNG = Uint8Array.from(
   atob(
     'iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAABnRSTlMAfwB/AH+KMzNPAAAAD0lEQVR4nGOor69n+M8AAAl2An3QNTIfAAAAAElFTkSuQmCC',
   ),
+  (character) => character.charCodeAt(0),
+);
+const BENCH_RLE_BMP = Uint8Array.from(
+  atob('Qk1EAAAAAAAAAD4AAAAoAAAAAgAAAAEAAAABAAgAAQAAAAYAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAH9/fwABAAEBAAE='),
   (character) => character.charCodeAt(0),
 );
 const BENCH_AUDIO_PCM = Float32Array.from({ length: 4410 }, (_, index) => Math.sin(index / 20));
@@ -77,6 +82,11 @@ export function registerUtilsExportsCases(define: DefineBenchmarkCase): void {
   define('shared-utils.png.decodePNGToRGBA8', {
     run: () => {
       pngAPI.decodePNGToRGBA8(BENCH_PNG);
+    },
+  });
+  define('shared-utils.bmp.decodeRleBMPToRGBA8', {
+    run: () => {
+      bmpAPI.decodeRleBMPToRGBA8(BENCH_RLE_BMP);
     },
   });
   define('shared-utils.resolveCLIPath', {

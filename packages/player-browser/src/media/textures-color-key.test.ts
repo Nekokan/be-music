@@ -1,6 +1,6 @@
 import { Texture, TextureSource } from 'pixi.js';
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
-import { loadTextureFromBytes, registerImageDecoder } from './textures.ts';
+import { loadImageBitmapFromBytes, loadTextureFromBytes, registerImageDecoder } from './textures.ts';
 
 class Pixels {
   data: Uint8ClampedArray;
@@ -52,6 +52,23 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
+});
+
+test('uses decoded RLE BMP pixels for bitmap assets and BGA textures', async () => {
+  const bytes = Uint8Array.from(
+    atob('Qk1EAAAAAAAAAD4AAAAoAAAAAgAAAAEAAAABAAgAAQAAAAYAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAH9/fwABAAEBAAE='),
+    (character) => character.charCodeAt(0),
+  );
+  const bitmap = (await loadImageBitmapFromBytes('image.bmp', bytes)) as unknown as Pixels;
+  expect([...bitmap.data]).toEqual([0, 0, 0, 255, 127, 127, 127, 255]);
+
+  const layer = await loadTextureFromBytes('layer.bmp', bytes, { keyOutBlack: true });
+  expect([...uploaded[0]!.data]).toEqual([0, 0, 0, 0, 127, 127, 127, 255]);
+  layer!.destroy(true);
+
+  const keyed = await loadTextureFromBytes('layer.bmp', bytes, { bmsColorKey: { a: 0, r: 127, g: 127, b: 127 } });
+  expect([...uploaded[1]!.data]).toEqual([0, 0, 0, 255, 127, 127, 127, 0]);
+  keyed!.destroy(true);
 });
 
 test('keys exact low-alpha PNG pixels before any ImageBitmap/Canvas premultiplication', async () => {

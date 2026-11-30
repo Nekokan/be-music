@@ -1,4 +1,5 @@
 import { applyBMSColorKey, type BmsARGB } from '@be-music/chart-model';
+import { decodeRleBMPToRGBA8 } from '@be-music/shared-utils/bmp';
 import { Texture, VideoSource } from 'pixi.js';
 import { logger } from '../logger.ts';
 // Types only: the runtime module is imported on demand in `transcodeViaWebCodecsLocked`.
@@ -1006,6 +1007,16 @@ function resolveImageDecoder(lowerPath: string): ImageDecoder | undefined {
   return undefined;
 }
 
+function decodeImageData(lowerPath: string, bytes: Uint8Array): DecodedImageData | undefined {
+  try {
+    const bmp = decodeRleBMPToRGBA8(bytes);
+    if (bmp) return { width: bmp.width, height: bmp.height, rgba: new Uint8ClampedArray(bmp.data.buffer) };
+  } catch {
+    return undefined;
+  }
+  return resolveImageDecoder(lowerPath)?.(bytes);
+}
+
 export interface LoadTextureOptions {
   /** EXBMP's alpha-aware transparent-color key, applied before Canvas premultiplication where raw pixels are available. */
   bmsColorKey?: BmsARGB;
@@ -1063,17 +1074,10 @@ export async function loadTextureFromBytes(
   if (lower.endsWith('.tga')) {
     return decodeTGATexture(bytes, options, path);
   }
-  const decoder = resolveImageDecoder(lower);
-  if (decoder) {
-    // Formats browsers can't decode natively (e.g. DDS, registered by the LR2 family) go through a registered
-    // in-tree decoder. It yields an RGBA buffer that we wrap in `ImageData` and feed `createImageBitmap`, so the rest
-    // of the texture pipeline (chroma key, nearest sampling, blob-url tracking) stays uniform with the PNG / BMP / JPG
-    // branches. A decoder returning `undefined` (unsupported variant) falls through to the blob path below, which then
-    // fails gracefully via `createImageBitmap`'s exception handling.
-    const decoded = decoder(bytes);
-    if (decoded) {
-      return loadTextureFromImageData(decoded.rgba, decoded.width, decoded.height, path, options, hasAlphaChannel);
-    }
+  // Apply the same texture options to in-tree formats (e.g. RLE BMP and DDS) and browser-decoded images.
+  const decoded = decodeImageData(lower, bytes);
+  if (decoded) {
+    return loadTextureFromImageData(decoded.rgba, decoded.width, decoded.height, path, options, hasAlphaChannel);
   }
   if (lower.endsWith('.avi')) {
     // Authored themes occasionally reference `.avi` for clear / fail lamp animations (LITONE4 ships them under
@@ -1165,7 +1169,7 @@ export async function loadImageBitmapFromBytes(path: string, bytes: Uint8Array):
       const imageData = decodeTGAImageData(bytes);
       return imageData ? await createImageBitmap(imageData) : undefined;
     }
-    const decoded = resolveImageDecoder(lower)?.(bytes);
+    const decoded = decodeImageData(lower, bytes);
     if (decoded) {
       // Copy into an `ArrayBuffer`-backed view: `ImageData` rejects views typed over `ArrayBufferLike`.
       const pixels = new Uint8ClampedArray(new ArrayBuffer(decoded.rgba.byteLength));

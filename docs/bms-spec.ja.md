@@ -128,6 +128,7 @@ BMS の読み込みは `packages/chart-parser`、書き出しは `packages/chart
 - [x] layer2 (`0A`) でも layer (`07`) と同じ透過ルールを適用
 - これらのレイヤーに使う JPEG 画像（`.jpg`、`.jpeg`）では、デコード後の RGB 値が `#000000` の画素だけを透過します。
 - [x] BGA 画像を 256x256 キャンバス前提で扱う
+- Web 版と端末版は、Windows の RLE4・RLE8 圧縮 BMP を読み込めます。RLE データで飛ばされた画素にはパレットの 0 番を使い、透過は各 BGA 面のルールに従います。[Microsoft の BMP 圧縮仕様](https://learn.microsoft.com/en-us/windows/win32/gdi/bitmap-compression)
 - [x] BGA 画像を通常は拡大縮小しない
 - [x] 256x256 未満の画像を X 軸中央 / Y 軸上詰めで配置
 - [x] 256x256 を超える画像（長辺が 256 超）と動画は、LR2・beatoraja と同じく BGA 枠いっぱいに引き伸ばす

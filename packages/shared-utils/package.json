@@ -69,6 +69,11 @@
       "source": "./src/png.ts",
       "types": "./dist/png.d.ts",
       "default": "./dist/png.js"
+    },
+    "./bmp": {
+      "source": "./src/bmp.ts",
+      "types": "./dist/bmp.d.ts",
+      "default": "./dist/bmp.js"
     }
   },
   "scripts": {
