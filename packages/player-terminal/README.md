@@ -2,7 +2,7 @@
 
 # @be-music/player-terminal
 
-`bms-player` runs Music Select and gameplay in the terminal. It supports autoplay, keyboard input and BGA, and can be built as a standalone executable. `bms-replay` re-simulates a recorded play.
+`be-music-player` (also available as `bms-player` in the npm package) runs Music Select and gameplay in the terminal. It supports autoplay, keyboard input and BGA, and can be built as a standalone executable. `bms-replay` re-simulates a recorded play.
 
 See the [Terminal player implementation notes](../../docs/player-tui.md) and the [Player implementation specification](../../docs/player-spec.md).
 
@@ -61,6 +61,9 @@ pnpm run player chart.bms --auto-scratch
 # Manual play
 pnpm run player chart.bms
 
+# Start at measure 032
+pnpm run player chart.bms --measure 32 --auto
+
 # Disable TUI
 pnpm run player chart.bms --no-tui
 
@@ -100,6 +103,8 @@ pnpm run player chart.bms --tui-visible-notes-limit 4096
 # Disable automatic #LNTYPE inference when missing
 pnpm run player chart.bms --no-ln-type-auto
 ```
+
+`--measure <0-999>` starts at the beginning of the requested measure. For BMS, the number corresponds to `mmm` in `#mmmcc`. The player accounts for BPM changes, STOPs, and measure lengths. Audio still ringing and video BGA already cued resume at their elapsed positions. Manual play starts judging from the selected measure. A measure beyond playable chart time starts at the playback end or the LR2 reversal point.
 
 ### Replay re-simulation
 
@@ -203,7 +208,7 @@ Storage location and usage:
 pnpm run player:sea
 
 # Build output
-./packages/player-terminal/dist-sea/be-music-player chart.bms
+./packages/player-terminal/dist-sea/be-music-player chart.bms --measure 32
 
 # When specifying the Node executable explicitly
 pnpm run player:sea --node-binary /path/to/node

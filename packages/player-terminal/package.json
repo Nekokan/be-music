@@ -4,6 +4,7 @@
   "description": "Terminal player application and CLI for chart browsing, gameplay, and replay simulation",
   "license": "MIT",
   "bin": {
+    "be-music-player": "dist/cli.js",
     "bms-player": "dist/cli.js",
     "bms-replay": "dist/replay-cli.js"
   },

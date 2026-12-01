@@ -245,6 +245,28 @@ async function loadVideoAsFrameSource(
   }
 
   let streamingStarted = false;
+  let streamingFinished = false;
+  let streamingError: unknown;
+  const waiters: Array<{ seconds: number; resolve: () => void; reject: (error: unknown) => void }> = [];
+  const settleWaiters = (): void => {
+    for (let index = waiters.length - 1; index >= 0; index -= 1) {
+      const waiter = waiters[index]!;
+      // Read one frame past the target so selection has its complete interval, including duplicate timestamps.
+      if (!streamingFinished && (frames.at(-1)?.seconds ?? 0) <= waiter.seconds) continue;
+      waiters.splice(index, 1);
+      if (streamingError) waiter.reject(streamingError);
+      else waiter.resolve();
+    }
+  };
+  source.waitForFrame = async (seconds) => {
+    throwIfAborted(signal);
+    source.ensureStreaming?.();
+    await new Promise<void>((resolve, reject) => {
+      waiters.push({ seconds, resolve, reject });
+      settleWaiters();
+    });
+    throwIfAborted(signal);
+  };
   source.ensureStreaming = () => {
     if (streamingStarted) {
       return;
@@ -272,6 +294,7 @@ async function loadVideoAsFrameSource(
                 ...(frame.alpha ? { alpha: frame.alpha } : {}),
               },
             });
+            settleWaiters();
           },
           signal,
           {
@@ -286,8 +309,11 @@ async function loadVideoAsFrameSource(
         }
       } catch (error) {
         if (isAbortError(error)) {
-          return;
+          streamingError = error;
         }
+      } finally {
+        streamingFinished = true;
+        settleWaiters();
       }
     })();
   };

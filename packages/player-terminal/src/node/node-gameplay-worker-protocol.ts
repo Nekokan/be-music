@@ -20,6 +20,7 @@ import type { ImageResizeAlgorithm, TUINoteHeight } from '@be-music/player-engin
 import type { GaugePick, RulesetId } from '@be-music/player-engine/ruleset';
 
 export interface NodeGameplayWorkerPlayOptions {
+  startAtSeconds?: number;
   chartOptionProgram?: ChartOptionProgram;
   chartOptionDiagnostics?: readonly ChartOptionDiagnostic[];
   chartTextStages?: readonly ChartTextStage[];
@@ -80,6 +81,7 @@ export interface NodeGameplayWorkerInitData {
 }
 
 export interface NodeGameplayUIRuntimeInit {
+  startAtSeconds?: number;
   keyBoundBGACues?: readonly KeyBoundBGACue[];
   bmsonBGACues?: readonly BmsonBGAEventCue[];
   json: BeMusicJSON;

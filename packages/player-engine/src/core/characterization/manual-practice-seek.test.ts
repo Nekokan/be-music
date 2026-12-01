@@ -38,6 +38,18 @@ describe('manual practice seek', () => {
     expect(play.summary!.perfect).toBe(0);
     expect(play.replay).toBeUndefined();
   });
+
+  test('restores an earlier AUTO SCRATCH sound without restoring its judgment', async () => {
+    const play = await observePlay({
+      driver: 'manual',
+      chart: basicChart(),
+      options: { autoScratch: true, startAtSeconds: 1.75, endOnFailure: false },
+    });
+    expect(play.audio.filter((entry) => entry.includes('trigger-at 16'))).toEqual([
+      expect.stringMatching(/trigger-at 16:05@\S+ \+0\.5$/),
+    ]);
+    expect(play.summary!.perfect).toBe(0);
+  });
 });
 
 test('manual practice seeks preserve pause and reset the gauge after earlier misses', async () => {

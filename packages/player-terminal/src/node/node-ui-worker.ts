@@ -140,6 +140,7 @@ async function bootstrap(): Promise<void> {
     height: initialBGASize.height,
     imageResizeAlgorithm: initData.imageResizeAlgorithm,
     videoBGAStreaming: initData.videoBGAStreaming,
+    startAtSeconds: initData.startAtSeconds,
     keyBoundBGACues: initData.keyBoundBGACues,
     bmsonBGACues: initData.bmsonBGACues,
     signal: abortController.signal,

@@ -2,7 +2,7 @@
 
 # @be-music/player-terminal
 
-`bms-player` は端末で譜面を選んで遊ぶための CLI です。AUTO、キーボード入力、BGA に対応し、単体実行ファイルとしてもビルドできます。`bms-replay` は記録したプレイを再シミュレーションします。
+`be-music-player` は端末で譜面を選んで遊ぶための CLI です。npm パッケージでは `bms-player` でも起動できます。AUTO、キーボード入力、BGA に対応し、単体実行ファイルとしてもビルドできます。`bms-replay` は記録したプレイを再シミュレーションします。
 
 [Terminal player 実装メモ](../../docs/player-tui.ja.md) と [Player 実装仕様](../../docs/player-spec.ja.md) を参照してください。
 
@@ -61,6 +61,9 @@ pnpm run player chart.bms --auto-scratch
 # 手動演奏
 pnpm run player chart.bms
 
+# 小節 032 からオートプレイ
+pnpm run player chart.bms --measure 32 --auto
+
 # TUI 無効
 pnpm run player chart.bms --no-tui
 
@@ -100,6 +103,8 @@ pnpm run player chart.bms --tui-visible-notes-limit 4096
 # #LNTYPE 未指定時の自動推測を無効化
 pnpm run player chart.bms --no-ln-type-auto
 ```
+
+`--measure <0-999>` を指定すると、その小節の先頭から再生します。BMS では `#mmmcc` の `mmm` に対応します。BPM の変化、STOP、小節長を反映し、開始位置まで続いている音声と動画 BGA は経過した位置から再生します。手動演奏では指定位置から判定が始まります。譜面の進行範囲を越える小節を指定した場合は、再生終了位置または LR2 の逆スクロール開始位置に移動します。
 
 ### リプレイの再シミュレーション
 
@@ -193,7 +198,7 @@ pnpm run replay -- /path/to/Song.bmplay.json --ruleset=lr2,beatoraja --json
 pnpm run player:sea
 
 # 生成物
-./packages/player-terminal/dist-sea/be-music-player chart.bms
+./packages/player-terminal/dist-sea/be-music-player chart.bms --measure 32
 
 # Node 実行ファイルを明示する場合
 pnpm run player:sea --node-binary /path/to/node

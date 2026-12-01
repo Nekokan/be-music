@@ -1,6 +1,6 @@
 import { resolveAutoScratchChannels } from './auto-scratch.ts';
 import type { PlayerHCNLaneState } from './ui-signal-bus.ts';
-import { resolveRulesetLongNoteMode } from './judge-rules.ts';
+import { resolveLongNoteEndSeconds, resolveRulesetLongNoteMode } from './judge-rules.ts';
 import { formatSeconds, resolveAltModifierLabel } from '../utils.ts';
 import {
   createJudgeCoreState,
@@ -198,6 +198,25 @@ function createManualJudge(session: PlaySession): PlayJudge {
     settledThroughSeconds: () => coreJudge.settledThroughSeconds(),
     seek: (seconds) => {
       keyState.stop();
+      // AUTO SCRATCH has authored trigger times even in a manual play. Restore its ringing sounds
+      // without carrying the skipped notes' judgments into the practice run.
+      const { audioSession } = session;
+      if (audioSession?.triggerEventAt) {
+        const reversalSeconds = judgeCore.config.reversalSeconds ?? Infinity;
+        for (const note of judgeCore.autoScratchNotes) {
+          if (note.seconds >= seconds || note.seconds > reversalSeconds) break;
+          for (const event of note.soundEvents ?? [note.event])
+            audioSession.triggerEventAt(event, seconds - note.seconds);
+          for (const sound of note.chainSounds ?? []) {
+            const due = note.seconds + sound.delaySeconds;
+            if (due < seconds && due <= reversalSeconds) audioSession.triggerEventAt(sound.event, seconds - due);
+          }
+          if (!note.endSoundEvent || session.ruleset.autoScratchUnjudged) continue;
+          const endSeconds = resolveLongNoteEndSeconds(note);
+          if (endSeconds !== undefined && endSeconds < seconds && endSeconds <= reversalSeconds)
+            audioSession.triggerEventAt(note.endSoundEvent, seconds - endSeconds);
+        }
+      }
       judgeCore = createPlayJudgeCore(session, 1000 / tempoClock.initialTempo, seconds);
       coreJudge = judgeCoreJudge(session, judgeCore);
       keyState = createKeyState();

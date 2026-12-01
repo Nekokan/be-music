@@ -69,6 +69,15 @@ afterEach(() => {
 });
 
 describe('node ui runtime', () => {
+  test('passes the initial seek time to video loading in the UI worker', async () => {
+    const runtime = await createNodeUIRuntime({
+      ...createContext(createPlayerUISignalBus(createFrame())),
+      startAtSeconds: 12,
+    });
+    expect(workerState.lastWorkerOptions?.workerData).toMatchObject({ startAtSeconds: 12 });
+    await runtime.dispose();
+  });
+
   test('coalesces frames before posting them to the UI worker', async () => {
     vi.useFakeTimers();
     const uiSignals = createPlayerUISignalBus(createFrame());

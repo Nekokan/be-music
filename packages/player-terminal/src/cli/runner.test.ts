@@ -1,6 +1,9 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { execFile } from 'node:child_process';
+import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { afterEach, beforeEach, expect, test, vi } from 'vite-plus/test';
 import { main } from './runner.ts';
 
@@ -48,6 +51,18 @@ test('reports an unknown ruleset as an error with usage', async () => {
   expect(result.stdout).toContain('Usage:');
 });
 
+test.skipIf(process.platform === 'win32')(
+  'runs through the installed command symlink',
+  async () => {
+    const command = join(root, 'be-music-player');
+    await symlink(fileURLToPath(new URL('../cli.ts', import.meta.url)), command);
+    const { stdout } = await promisify(execFile)(process.execPath, ['--conditions=source', command, '--help']);
+    expect(stdout).toContain('Usage: be-music-player');
+    expect(stdout).toContain('--measure <0-999>');
+  },
+  15_000,
+);
+
 test('reports an empty chart library with a nonzero exit code', async () => {
   const library = join(root, 'library');
   await mkdir(library);
@@ -57,6 +72,36 @@ test('reports an empty chart library with a nonzero exit code', async () => {
   expect(result.stdout).toContain(`No chart files found in directory: ${library}`);
   expect(result.stdout).not.toContain('Selected chart:');
 });
+
+test('starts at the requested measure using resolved branches, BPM, STOP and measure length', async () => {
+  const chart = join(root, 'measure.bms');
+  await writeFile(
+    chart,
+    [
+      '#TITLE Measure start',
+      '#BPM 120',
+      '#WAV01 key.wav',
+      '#STOP01 192',
+      '#00011:01',
+      '#00009:0001',
+      '#00002:0.5',
+      '#SETRANDOM 2',
+      '#IF 1',
+      '#00103:3C',
+      '#ELSE',
+      '#00103:F0',
+      '#ENDIF',
+      '#ENDRANDOM',
+      '#00211:01',
+      '#00311:01',
+    ].join('\n'),
+  );
+  // Measure 0: 1 s plus a 2 s STOP; measure 1: 1 s at 240 BPM. Measure 2 starts at 4 s.
+  const result = await run(chart, '--measure', '2', '--speed', '4', '--no-tui', '--no-audio');
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout).toContain('EVENT time:0:04.00 kind:seek');
+  expect(result.stdout).toMatch(/EX-SCORE:\s*6\s*\/\s*6/);
+}, 15_000);
 
 test('autoplays the first chart of a directory in a pipe and remembers the chart and hi-speed', async () => {
   const library = join(root, 'library');

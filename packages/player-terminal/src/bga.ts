@@ -72,6 +72,8 @@ export interface BgaANSIOptions {
   height?: number;
   imageResizeAlgorithm?: ImageResizeAlgorithm;
   videoBGAStreaming?: boolean;
+  /** Prepare the video frames at the initial chart time before starting playback. */
+  startAtSeconds?: number;
   onLoadProgress?: (progress: BgaANSILoadProgress) => void;
   signal?: AbortSignal;
 }
@@ -742,14 +744,16 @@ export async function createBgaANSIRenderer(
   const poorKeys = new Set(poorTimeline.flatMap((cue) => (cue.key ? [cue.key] : [])));
   const layerKeys = new Set(layerTimeline.flatMap((cue) => (cue.key ? [cue.key] : [])));
   const layer2Keys = new Set(layer2Timeline.flatMap((cue) => (cue.key ? [cue.key] : [])));
-  for (const cue of options.bmsonBGACues ?? buildBmsonBGAEventTimeline(json, resolved.timing)) {
+  const bmsonBGACues = options.bmsonBGACues ?? buildBmsonBGAEventTimeline(json, resolved.timing);
+  for (const cue of bmsonBGACues) {
     const keys = cue.condition === 'miss' ? poorKeys : layerKeys;
     for (const sequence of cue.sequences) {
       for (const frame of sequence.frames) if (frame.key) keys.add(frame.key);
     }
   }
   const keyBoundKeys = new Set<string>();
-  for (const cue of options.keyBoundBGACues ?? buildKeyBoundBGATimeline(json, resolved.timing)) {
+  const keyBoundBGACues = options.keyBoundBGACues ?? buildKeyBoundBGATimeline(json, resolved.timing);
+  for (const cue of keyBoundBGACues) {
     for (const bmp of cue.definition.frames) {
       const key = keyBoundResourceKey(cue.definitionId, bmp);
       const resource = resourceDefinitions.get(bmp);
@@ -861,6 +865,56 @@ export async function createBgaANSIRenderer(
   const missingBaseSourceFrame = createMissingSourceFrame('base');
   const missingPoorSourceFrame = createMissingSourceFrame('base');
   const missingLayerSourceFrame = createMissingSourceFrame('layer');
+
+  const startAtSeconds = options.startAtSeconds ?? 0;
+  if (Number.isFinite(startAtSeconds) && startAtSeconds > 0) {
+    // A streamed movie normally has only its first frame here. Prepare the active cues before the audio clock
+    // starts; movies selected by input-dependent sequences need every possible frame of the active selection.
+    const requestedFrames = new Map<FrameSource, number>();
+    const requestFrame = (source: FrameSource | undefined, seconds: number): void => {
+      if (source?.kind === 'video') requestedFrames.set(source, Math.max(requestedFrames.get(source) ?? 0, seconds));
+    };
+    const cueSeconds = Math.min(startAtSeconds, resolved.reversal?.seconds ?? Number.POSITIVE_INFINITY);
+    for (const [timeline, sources] of [
+      [baseTimeline, baseSourceFramesByKey],
+      [poorTimeline, poorSourceFramesByKey],
+      [layerTimeline, layerSourceFramesByKey],
+      [layer2Timeline, layer2SourceFramesByKey],
+    ] as const) {
+      const cue = pickActiveBGACue(timeline, cueSeconds);
+      if (cue?.key) requestFrame(sources.get(cue.key), startAtSeconds - cue.seconds);
+    }
+    if (poorFallbackKey && startAtSeconds < poorFallbackUntilSeconds) {
+      requestFrame(poorSourceFramesByKey.get(poorFallbackKey), startAtSeconds);
+    }
+    for (const cue of keyBoundBGACues) {
+      if (cue.seconds > cueSeconds || (cue.endSeconds !== undefined && startAtSeconds >= cue.endSeconds)) continue;
+      for (const key of cue.definition.frames) {
+        requestFrame(
+          layer2SourceFramesByKey.get(keyBoundResourceKey(cue.definitionId, key)),
+          (startAtSeconds - cue.seconds) * (cue.playbackRate ?? 1),
+        );
+      }
+    }
+    for (const cue of bmsonBGACues) {
+      if (cue.seconds > cueSeconds || (cue.endSeconds !== undefined && startAtSeconds >= cue.endSeconds)) continue;
+      const sources = cue.condition === 'miss' ? poorSourceFramesByKey : layerSourceFramesByKey;
+      for (const sequence of cue.sequences) {
+        for (const frame of sequence.frames) {
+          if (frame.key) requestFrame(sources.get(frame.key), (startAtSeconds - cue.seconds) * (cue.playbackRate ?? 1));
+        }
+      }
+    }
+    await runWithConcurrency(
+      [...requestedFrames],
+      BGA_SOURCE_LOAD_CONCURRENCY,
+      async ([source, seconds]) => {
+        if (source.kind === 'video') await source.waitForFrame?.(seconds);
+      },
+      { signal: options.signal },
+    );
+    throwIfAborted(options.signal);
+  }
 
   return new BgaANSIRenderer({
     baseTimeline,

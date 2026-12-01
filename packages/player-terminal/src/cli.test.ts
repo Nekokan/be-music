@@ -95,6 +95,30 @@ function measureMusicSelectTestCharacterWidth(char: string): number {
 }
 
 describe('player cli', () => {
+  test('parses a zero-based --measure without changing the play mode', () => {
+    expect(parseArgs(['chart.bms']).measure).toBeUndefined();
+    for (const [value, expected] of [
+      ['0', 0],
+      ['032', 32],
+      ['999', 999],
+    ] as const) {
+      const args = parseArgs(['chart.bms', '--measure', value]);
+      expect(args.measure).toBe(expected);
+      expect(args.input).toBe('chart.bms');
+      expect(args.auto).toBe(false);
+    }
+    expect(parseArgs(['--measure', '12', 'chart.bms', '--auto']).measure).toBe(12);
+  });
+
+  test.each(['-1', '1000', '1.5', '1x', '1e2', 'NaN', 'Infinity', '', '--auto', undefined])(
+    'rejects invalid --measure %s',
+    (value) => {
+      expect(() => parseArgs(['chart.bms', '--measure', ...(value === undefined ? [] : [value])])).toThrow(
+        '--measure expects an integer from 0 to 999',
+      );
+    },
+  );
+
   test('cli: parses --auto-scratch mode', () => {
     const parsed = parseArgs(['chart.bms', '--auto-scratch']);
     expect(parsed.auto).toBe(false);
