@@ -25,6 +25,7 @@ import {
   type DisplayedDifficulty,
 } from '@be-music/player-engine/display';
 import { resolvePreviewContinueKeyFromChart } from './chart-preview.ts';
+import { resolveChartSubartist, sanitizeMetadataText } from '../chart-metadata.ts';
 
 interface ChartSummaryItem {
   filePath: string;
@@ -492,12 +493,12 @@ async function buildChartSummary(
     const resolvedChart = resolveBMSControlFlow(chart, { random: () => 0 });
     const resolved = resolveChart(resolvedChart, { chartPath: filePath });
     throwIfAborted(signal);
-    title = sanitizeChartSelectionMetadataText(chart.metadata.title);
-    subtitle = sanitizeChartSelectionMetadataText(chart.metadata.subtitle);
-    artist = sanitizeChartSelectionMetadataText(chart.metadata.artist);
-    subartist = resolveChartSelectionSubartist(chart);
-    genre = sanitizeChartSelectionMetadataText(chart.metadata.genre);
-    comment = sanitizeChartSelectionMetadataText(chart.metadata.comment);
+    title = sanitizeMetadataText(chart.metadata.title);
+    subtitle = sanitizeMetadataText(chart.metadata.subtitle);
+    artist = sanitizeMetadataText(chart.metadata.artist);
+    subartist = resolveChartSubartist(chart);
+    genre = sanitizeMetadataText(chart.metadata.genre);
+    comment = sanitizeMetadataText(chart.metadata.comment);
     bannerPath = resolveChartSelectionBannerPath(chart);
     // The notes a play scores: FREE ZONE tails are judged by nobody (mines and invisible objects are not notes).
     totalNotes = resolved.notes.filter((note) => note.freeZone !== true).length;
@@ -689,37 +690,16 @@ function restoreChartSummary(
   };
 }
 
-function sanitizeChartSelectionMetadataText(value: string | undefined): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : undefined;
-}
-
-function resolveChartSelectionSubartist(json: BeMusicJSON): string | undefined {
-  if (Array.isArray(json.bmson.info.subartists) && json.bmson.info.subartists.length > 0) {
-    const subartists = json.bmson.info.subartists
-      .map((value) => sanitizeChartSelectionMetadataText(value))
-      .filter((value): value is string => value !== undefined);
-    if (subartists.length > 0) {
-      return subartists.join(', ');
-    }
-  }
-
-  return sanitizeChartSelectionMetadataText(json.metadata.extras.SUBARTIST);
-}
-
 function resolveChartSelectionBannerPath(json: BeMusicJSON): string | undefined {
-  const bmsonBanner = sanitizeChartSelectionMetadataText(json.bmson.info.bannerImage);
+  const bmsonBanner = sanitizeMetadataText(json.bmson.info.bannerImage);
   if (bmsonBanner) {
     return bmsonBanner;
   }
-  const bmsBanner = sanitizeChartSelectionMetadataText(json.metadata.banner);
+  const bmsBanner = sanitizeMetadataText(json.metadata.banner);
   if (bmsBanner) {
     return bmsBanner;
   }
-  return sanitizeChartSelectionMetadataText(json.metadata.extras.BANNER);
+  return sanitizeMetadataText(json.metadata.extras.BANNER);
 }
 
 function extractChartBPMSummary(resolved: ResolvedChart): { initial: number; min: number; max: number } | undefined {

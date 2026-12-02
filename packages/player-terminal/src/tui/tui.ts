@@ -20,7 +20,7 @@ import {
   DEFAULT_LANE_WIDTH,
   resolveLaneWidths,
 } from './layout.ts';
-import { padVisibleWidth } from './ansi-text.ts';
+import { colorizeText, padVisibleWidth, SECONDARY_METADATA_RGB } from './ansi-text.ts';
 import {
   type MeasureTimelinePoint,
   type BPMTimelinePoint,
@@ -47,6 +47,7 @@ import {
   INVISIBLE_LONG_NOTE_HEAD_SYMBOL,
   INVISIBLE_LONG_NOTE_BODY_SYMBOL,
   INVISIBLE_LONG_NOTE_TAIL_SYMBOL,
+  PMS_NOTE_COLORS,
   renderLaneRow,
   renderInputKeyRows,
   renderJudgeComboLine,
@@ -92,7 +93,9 @@ interface TUIOptions {
   mode: 'AUTO' | 'MANUAL' | 'AUTO SCRATCH';
   laneDisplayMode: string;
   title: string;
+  subtitle?: string;
   artist?: string;
+  subartist?: string;
   genre?: string;
   player?: number;
   rank?: number;
@@ -182,6 +185,8 @@ export class PlayerTUI {
   private readonly terminalImageProtocol: 'kitty' | 'none';
 
   private readonly useAlternateScreen: boolean;
+
+  private readonly chartInfoLine: string;
 
   private readonly laneIndex = new Map<string, number>();
 
@@ -273,6 +278,9 @@ export class PlayerTUI {
     options.highSpeed = initialHighSpeed;
     options.noteHeight = options.noteHeight ?? DEFAULT_TUI_NOTE_HEIGHT;
     this.options = options;
+    const title = formatChartInfoPart(options.title, options.subtitle);
+    const artist = formatChartInfoPart(options.artist, options.subartist);
+    this.chartInfoLine = artist ? `${title} / ${artist}` : title;
     this.stateSignals = options.stateSignals;
     this.displayedHighSpeed = initialHighSpeed;
     this.targetHighSpeed = initialHighSpeed;
@@ -784,16 +792,11 @@ export class PlayerTUI {
     const stopLabel = remainingStopSeconds > 0 ? `${formatStopSeconds(remainingStopSeconds)}s` : '-';
     const audioBackendLabel = formatAudioBackendLabel(frame.audioBackend);
     lines.push(`BMS PLAYER TUI [${this.options.mode}]  AUDIO ${audioBackendLabel}`);
-    lines.push(`${this.options.title}${this.options.artist ? ` / ${this.options.artist}` : ''}`);
+    lines.push(this.chartInfoLine);
     lines.push(`GENRE ${formatGenreLabel(this.options.genre)}`);
     if (frame.chartText !== undefined) {
       // Chart text is data: never allow its controls to move the terminal cursor or inject ANSI commands.
-      const text = frame.chartText
-        // eslint-disable-next-line no-control-regex
-        .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
-        // eslint-disable-next-line no-control-regex
-        .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ');
-      lines.push(`TEXT  ${text}`);
+      lines.push(`TEXT  ${sanitizeTerminalText(frame.chartText)}`);
     }
     lines.push(
       `${renderProgress(frame.currentSeconds, frame.totalSeconds)}  ${formatSeconds(frame.currentSeconds)} / ${formatSeconds(frame.totalSeconds)}`,
@@ -832,6 +835,7 @@ export class PlayerTUI {
     lines.push('');
     const laneLines: string[] = [];
     const genericKeys = this.options.laneDisplayMode.endsWith(' KEY GENERIC');
+    const noteColors = !genericKeys && this.options.laneDisplayMode.startsWith('9 KEY') ? PMS_NOTE_COLORS : undefined;
     const colorChannels = genericKeys ? this.laneChannels.map(() => '11') : this.laneChannels;
     if (showLaneChannels) {
       laneLines.push(
@@ -862,6 +866,7 @@ export class PlayerTUI {
             this.options.noteHeight,
             laneHighlightRatios,
             genericKeys ? colorChannels : gridSourceChannels[rowIndex],
+            noteColors,
           ),
         );
         continue;
@@ -876,6 +881,7 @@ export class PlayerTUI {
             this.options.noteHeight,
             laneHighlightRatios,
             genericKeys ? colorChannels : gridSourceChannels[rowIndex],
+            noteColors,
           ),
         );
         continue;
@@ -889,6 +895,8 @@ export class PlayerTUI {
           this.options.noteHeight,
           laneHighlightRatios,
           genericKeys ? colorChannels : gridSourceChannels[rowIndex],
+          true,
+          noteColors,
         ),
       );
     }
@@ -1218,6 +1226,22 @@ export class PlayerTUI {
     }
     return laneIndex <= splitAfterIndex ? '1P' : '2P';
   }
+}
+
+function formatChartInfoPart(primary: string | undefined, secondary: string | undefined): string {
+  const main = sanitizeTerminalText(primary ?? '');
+  const extra = sanitizeTerminalText(secondary ?? '').trim();
+  return extra ? [main, colorizeText(extra, SECONDARY_METADATA_RGB)].filter(Boolean).join(' ') : main;
+}
+
+function sanitizeTerminalText(value: string): string {
+  return (
+    value
+      // eslint-disable-next-line no-control-regex
+      .replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, '')
+      // eslint-disable-next-line no-control-regex
+      .replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ')
+  );
 }
 
 function isDistanceWithinWindow(distance: number, scrollWindowBeats: number): boolean {

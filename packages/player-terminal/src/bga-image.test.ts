@@ -5,6 +5,20 @@ import { describe, expect, test } from 'vite-plus/test';
 import { decodeImageBuffer } from './bga-image.ts';
 
 describe('decodeImageBuffer', () => {
+  test('decodes RLE8 BMPs as opaque indexed BMP pixels', () => {
+    const bytes = Buffer.from(
+      'Qk1EAAAAAAAAAD4AAAAoAAAAAgAAAAEAAAABAAgAAQAAAAYAAAAAAAAAAAAAAAIAAAAAAAAAAAAAAH9/fwABAAEBAAE=',
+      'base64',
+    );
+    expect(decodeImageBuffer(bytes, 'rle.bmp')).toEqual({
+      width: 2,
+      height: 1,
+      format: 'bmp',
+      hasAlphaChannel: false,
+      data: Uint8Array.from([0, 0, 0, 255, 127, 127, 127, 255]),
+    });
+  });
+
   test('decodes a PNG into RGBA, adding opaque alpha to RGB data', () => {
     const png = Buffer.from(
       encodePng({ width: 2, height: 1, data: new Uint8Array([255, 0, 0, 0, 0, 255]), depth: 8, channels: 3 }),

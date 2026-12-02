@@ -9,6 +9,7 @@ export interface RGBColor {
 }
 
 export const BLACK_RGB: RGBColor = { r: 0, g: 0, b: 0 };
+export const SECONDARY_METADATA_RGB: RGBColor = { r: 160, g: 160, b: 160 };
 
 export function centerVisible(value: string, width: number): string {
   const safeWidth = Math.max(1, Math.floor(width));

@@ -133,6 +133,7 @@ engine はその timestamp を playback clock へ戻し、UI frame 間に入っ�
 ## TUI rendering
 
 TUI は song metadata、mode、BPM / SCROLL / STOP status、progress、current measure、judgment window、high-speed、score counter、FAST / SLOW、lane body、judge/combo state、input label、groove gauge、BGA、任意の audio debug line を表示します。
+プレイ画面では、サブタイトルをタイトルの後ろに、追加クレジットをアーティスト名の後ろにグレーで表示します。
 target refresh rate の既定値は `60fps` です。`--tui-fps <value>` は任意の正の値を受け付けます。
 
 UI worker は可能な限り full frame payload ではなく compact frame patch を受け取ります。

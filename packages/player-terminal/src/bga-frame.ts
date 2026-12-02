@@ -19,11 +19,9 @@ const resizedANSIFrameCache = new WeakMap<ANSIFrame, Map<string, ANSIFrame>>();
  * - `'exbmp'` — already-keyed RGBA image. Preserve its coverage and unkeyed black on every plane.
  *
  * - `'base'` — bottommost track. Keep pure black; source alpha composites against the black BGA viewport.
- * - `'layer'` — BMS-style overlay (`#xxx07`). Pure-black BMP / video pixels render transparent so the foreground
+ * - `'layer'` — BMS-style overlay (`#xxx07`). Pure-black BMP, JPEG and video pixels render transparent so the foreground
  *   composites over the base BGA, mirroring the BMS spec's chroma-key convention.
- * - `'bmson-layer'` — bmson 1.0.0 spec overlay. "Unlike BMS Layer Channel `#xxx07`, black pixels will not be made
- *   transparent." Honor the PNG alpha channel but render BMP / video black pixels as black, since bmson layer artwork
- *   ships with a real alpha channel (or pre-multiplied composite intent).
+ * - `'bmson-layer'` — bmson 1.0.0 overlay. Preserve black pixels and use the source alpha where present.
  */
 export type FrameMode = 'base' | 'layer' | 'bmson-layer' | 'exbmp';
 
@@ -689,7 +687,7 @@ function resampleANSIFrameLanczos(source: ANSIFrame, targetWidth: number, target
   return resized;
 }
 
-/** PNG and encoded-alpha images keep coverage; alpha-less BMP/video retain the BMS black-key convention. */
+/** BMS layers key pure black in BMP, JPEG and video. Other pixels use source alpha where present. */
 function resolveImagePixelAlpha(
   r: number,
   g: number,
@@ -700,7 +698,14 @@ function resolveImagePixelAlpha(
   hasAlphaChannel = false,
 ): number {
   if (mode === 'exbmp' || format === 'png') return a;
-  if (mode === 'layer' && (format === 'bmp' || format === 'video') && r === 0 && g === 0 && b === 0) return 0;
+  if (
+    mode === 'layer' &&
+    (format === 'bmp' || format === 'jpeg' || format === 'video') &&
+    r === 0 &&
+    g === 0 &&
+    b === 0
+  )
+    return 0;
   return hasAlphaChannel ? a : 255;
 }
 

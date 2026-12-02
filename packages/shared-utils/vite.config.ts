@@ -18,6 +18,7 @@ export default defineConfig({
       path: 'src/path.ts',
       pcm: 'src/pcm.ts',
       png: 'src/png.ts',
+      bmp: 'src/bmp.ts',
       workerize: 'src/workerize.ts',
     },
   }),
