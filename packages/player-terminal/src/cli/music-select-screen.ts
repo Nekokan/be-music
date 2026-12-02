@@ -35,6 +35,8 @@ import { buildChartSelectionEntries, type ChartSelectionEntry } from './chart-se
 import { createMusicSelectState, getEntryFocusKey } from './music-select-state.ts';
 import { createChartPreviewController, formatMusicSelectAudioBackendLabel } from './chart-preview.ts';
 import { beginRawInputCapture } from './input-capture.ts';
+import { sanitizeMetadataText } from '../chart-metadata.ts';
+import { colorizeText, SECONDARY_METADATA_RGB } from '../tui/ansi-text.ts';
 
 interface SelectChartInteractivelyOptions {
   audio: boolean;
@@ -90,21 +92,11 @@ const MUSIC_SELECT_PREVIEW_SPINNER_INTERVAL_MS = 80;
 const MUSIC_SELECT_HELP_LINE =
   'Select chart  [↑/↓ or k/j: move]  [←/→ or h/l: page]  [Ctrl+b/f: page]  [1-5: DIFF filter]  [0: clear DIFF]  [a: MANUAL/AUTO SCRATCH/AUTO]  [s/S: HS +/-]  [Enter: play]  [Ctrl+C/Esc: exit]';
 const MUSIC_SELECT_BANNER_KITTY_IMAGE_ID = 7_332;
-const MUSIC_SELECT_METADATA_SECONDARY_COLOR = '\u001b[38;2;160;160;160m';
-const ANSI_RESET = '\u001b[0m';
 const MUSIC_SELECT_BANNER_HEIGHT = 4;
 const MUSIC_SELECT_BANNER_GAP = 2;
 const MUSIC_SELECT_BANNER_MAX_WIDTH = 18;
 const MUSIC_SELECT_BANNER_MIN_WIDTH = 10;
 const MUSIC_SELECT_BANNER_MIN_TEXT_WIDTH = 36;
-
-export function sanitizeMetadataText(value: string | undefined): string | undefined {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const normalized = value.trim();
-  return normalized.length > 0 ? normalized : undefined;
-}
 
 export function createMusicSelectSelectedMetadataLines(
   entry: ChartSelectionEntry | undefined,
@@ -190,7 +182,7 @@ function formatMusicSelectMetadataLine(
   }
 
   const suffix = truncateForDisplay(secondary, secondaryWidthBudget);
-  return suffix.length > 0 ? `${base} ${MUSIC_SELECT_METADATA_SECONDARY_COLOR}${suffix}${ANSI_RESET}` : base;
+  return suffix.length > 0 ? `${base} ${colorizeText(suffix, SECONDARY_METADATA_RGB)}` : base;
 }
 
 function measureMusicSelectDisplayWidth(value: string): number {

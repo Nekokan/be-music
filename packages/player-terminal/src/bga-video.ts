@@ -105,6 +105,7 @@ interface VideoDecodeWorkerInitData {
   mode: FrameMode;
   stopAfterFirstFrame: boolean;
   preserveVideoBorders: boolean;
+  prebufferSeconds?: number;
 }
 
 interface VideoDecodeWorkerReadyMessage {
@@ -115,6 +116,7 @@ interface VideoDecodeWorkerReadyMessage {
 interface VideoDecodeWorkerFrameMessage {
   kind: 'frame';
   frame: DecodedSourceVideoFrame;
+  bufferLimitReached?: boolean;
 }
 
 interface VideoDecodeWorkerDoneMessage {
@@ -136,7 +138,7 @@ type VideoDecodeWorkerOutboundMessage =
 
 export async function decodeVideoFramesStream(
   videoPath: string,
-  onFrame: (frame: DecodedVideoFrame) => void,
+  onFrame: (frame: DecodedVideoFrame) => unknown,
   signal?: AbortSignal,
   options: {
     onReady?: (info: DecodedVideoStreamInfo) => void;
@@ -148,7 +150,7 @@ export async function decodeVideoFramesStream(
 
 export async function decodeVideoFramesStreamDirect(
   videoPath: string,
-  onFrame: (frame: DecodedVideoFrame) => void,
+  onFrame: (frame: DecodedVideoFrame) => unknown,
   signal?: AbortSignal,
   options: {
     onReady?: (info: DecodedVideoStreamInfo) => void;
@@ -226,6 +228,7 @@ export async function decodeVideoFramesToSourceFramesInWorker(
     onReady?: (info: DecodedVideoStreamInfo) => void;
     stopAfterFirstFrame?: boolean;
     preserveVideoBorders?: boolean;
+    prebuffer?: { seconds: number; waitForPlayback: (seconds: number) => Promise<void> };
   } = {},
 ): Promise<{ codecName: string; frameCount: number; durationSeconds?: number } | undefined> {
   throwIfAborted(signal);
@@ -234,6 +237,7 @@ export async function decodeVideoFramesToSourceFramesInWorker(
     mode,
     stopAfterFirstFrame: Boolean(options.stopAfterFirstFrame),
     preserveVideoBorders: Boolean(options.preserveVideoBorders),
+    prebufferSeconds: options.prebuffer?.seconds,
   } satisfies VideoDecodeWorkerInitData;
   const worker = isSEARuntime()
     ? createSEAWorker('bga-video-worker', workerInitData)
@@ -268,6 +272,21 @@ export async function decodeVideoFramesToSourceFramesInWorker(
       }
       if (message.kind === 'frame') {
         onFrame(message.frame);
+        if (message.bufferLimitReached && options.prebuffer) {
+          worker.unref();
+          void options.prebuffer.waitForPlayback(message.frame.seconds).then(
+            () => {
+              if (!settled) {
+                worker.ref();
+                worker.postMessage({ kind: 'continue' });
+              }
+            },
+            (error: unknown) => {
+              void worker.terminate();
+              settle(() => reject(error));
+            },
+          );
+        }
         return;
       }
       if (message.kind === 'done') {
@@ -307,7 +326,7 @@ async function decodeVideoFramesWithCallback(
   decoderContext: number,
   packetRef: number,
   frameRef: number,
-  onFrame: (frame: DecodedVideoFrame) => void,
+  onFrame: (frame: DecodedVideoFrame) => unknown,
   signal?: AbortSignal,
   stopAfterFirstFrame = false,
 ): Promise<number | undefined> {
@@ -318,7 +337,7 @@ async function decodeVideoFramesWithCallback(
   let lastSeconds = 0;
   let frameCount = 0;
 
-  const consume = (decodedFrames: LibAVVideoFrame[]): void => {
+  const consume = async (decodedFrames: LibAVVideoFrame[]): Promise<void> => {
     for (const frame of decodedFrames) {
       throwIfAborted(signal);
       const converted = convertFrameToRGBA(frame, libav);
@@ -345,7 +364,7 @@ async function decodeVideoFramesWithCallback(
       lastSeconds = seconds;
       nextFallbackSeconds = seconds + fallbackStep;
 
-      onFrame({
+      await onFrame({
         seconds,
         width: converted.width,
         height: converted.height,
@@ -367,7 +386,7 @@ async function decodeVideoFramesWithCallback(
         copyoutFrame: 'video',
         ignoreErrors: true,
       });
-      consume(decoded);
+      await consume(decoded);
       if (stopAfterFirstFrame && frameCount > 0) {
         return frameCount;
       }
@@ -379,7 +398,7 @@ async function decodeVideoFramesWithCallback(
         copyoutFrame: 'video',
         ignoreErrors: true,
       });
-      consume(flushed);
+      await consume(flushed);
       return frameCount;
     }
 
@@ -403,11 +422,8 @@ function resolveStreamDurationSeconds(stream: LibAVStream): number | undefined {
   if (typeof stream.duration !== 'number' || !Number.isFinite(stream.duration) || stream.duration <= 0) {
     return undefined;
   }
-  const seconds = stream.duration * resolveTimeScale(stream);
-  if (!Number.isFinite(seconds) || seconds <= 0) {
-    return undefined;
-  }
-  return seconds;
+  // LibAV's demuxer converts duration to seconds. Frame PTS still uses the stream time base.
+  return stream.duration;
 }
 
 function resolveFallbackStep(): number {

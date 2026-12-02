@@ -287,3 +287,43 @@ describe('voices with their own rate and balance', () => {
     expect(window.slice?.envelope).toEqual({ fadeIn: 0, fadeOut: 800 });
   });
 });
+
+test.each([
+  ['node-webaudio-script-stream', 'manual', undefined, 6],
+  ['node-webaudio-script-stream', 'auto', undefined, 18],
+  ['node-webaudio-script-stream', 'auto', 5, 1],
+  ['node-webaudio', 'manual', undefined, 2],
+] as const)('prefills %s %s audio before waiting (lead %s)', async (label, mode, audioLeadMs, writes) => {
+  vi.useFakeTimers();
+  const write = vi.fn(() => true);
+  const json = createEmptyJSON('bms');
+  vi.mocked(createNodeAudioSink).mockResolvedValueOnce({
+    runtime: 'node',
+    engine: 'webaudio',
+    label,
+    write,
+    waitWritable: async () => undefined,
+    end: async () => undefined,
+    destroy: () => undefined,
+    onError: () => undefined,
+    getClockState: () => ({ outputSeconds: 0, scheduledSeconds: 0 }),
+    suspend: async () => undefined,
+    resume: async () => undefined,
+  });
+  const session = await createNodeAudioSession({
+    json,
+    resolvedChart: resolveChart(json),
+    options: { audioLeadMs },
+    mode,
+  });
+  try {
+    session!.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(write).toHaveBeenCalledTimes(writes);
+  } finally {
+    const disposing = session!.dispose();
+    await vi.advanceTimersByTimeAsync(400);
+    await disposing;
+    vi.useRealTimers();
+  }
+});

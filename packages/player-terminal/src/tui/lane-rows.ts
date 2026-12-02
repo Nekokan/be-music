@@ -26,9 +26,8 @@ const HIGHLIGHT_DECAY_POWER = 0.72;
 const HIGHLIGHT_R_BOOST = 56;
 const HIGHLIGHT_G_BOOST = 62;
 const HIGHLIGHT_B_BOOST = 74;
-// Lane colours come from the play-mode table, by channel and whatever the mode: the That-Which-Must-Not-Be-Named scratches and the keyboard
-// modes' wheel lanes (`1P` / `1Q` / `2P` / `2Q`, which no other mode uses) are red, the 14 KEY layout's white keys
-// white, and its black keys plus the FREE ZONE channels (`17` / `27`) blue.
+// The default colours follow channels. Scratches and wheels are red, white keys are white,
+// and black keys and FREE ZONE channels are blue.
 const SCRATCH_LANE_CHANNELS: ReadonlySet<string> = new Set(
   [PLAY_MODE_LAYOUTS['14'], PLAY_MODE_LAYOUTS['48']].flatMap((layout) =>
     layout.lanes.filter((lane) => lane.kind !== 'key').map((lane) => lane.channel),
@@ -63,6 +62,7 @@ type StructuredLaneCellRenderer = (
   laneWidth: number,
   sourceChannel: string,
   noteHeight: TUINoteHeight,
+  noteColor: RGBColor | undefined,
 ) => string;
 
 type StructuredLaneSectionRenderer = (cells: string[], noteHeight: TUINoteHeight) => string;
@@ -79,6 +79,20 @@ const LANE_LABEL_RGB: RGBColor = { r: 198, g: 198, b: 198 };
 const RED_NOTE_RGB: RGBColor = { r: 255, g: 95, b: 95 };
 const BLUE_NOTE_RGB: RGBColor = { r: 95, g: 135, b: 255 };
 const WHITE_NOTE_RGB: RGBColor = { r: 255, g: 255, b: 255 };
+const YELLOW_NOTE_RGB: RGBColor = { r: 255, g: 215, b: 95 };
+const GREEN_NOTE_RGB: RGBColor = { r: 95, g: 215, b: 95 };
+// Both PMS layouts share the same colours by physical lane position.
+export const PMS_NOTE_COLORS: readonly RGBColor[] = [
+  WHITE_NOTE_RGB,
+  YELLOW_NOTE_RGB,
+  GREEN_NOTE_RGB,
+  BLUE_NOTE_RGB,
+  RED_NOTE_RGB,
+  BLUE_NOTE_RGB,
+  GREEN_NOTE_RGB,
+  YELLOW_NOTE_RGB,
+  WHITE_NOTE_RGB,
+];
 const INVISIBLE_NOTE_RGB: RGBColor = { r: 102, g: 224, b: 161 };
 const MEASURE_LINE_RGB: RGBColor = { r: 158, g: 158, b: 158 };
 const MINE_FOREGROUND_RGB: RGBColor = { r: 255, g: 255, b: 255 };
@@ -99,6 +113,7 @@ export function renderLaneRow(
   laneHighlightRatios: Map<number, number> = new Map<number, number>(),
   sourceChannels?: string[],
   applyLaneBackground = true,
+  noteColors?: readonly RGBColor[],
 ): string {
   const cells = values.map((value, index) => {
     const laneWidth = laneWidths[index] ?? DEFAULT_LANE_WIDTH;
@@ -121,7 +136,7 @@ export function renderLaneRow(
     const decoratedCell = isMine
       ? colorizeMine(cell)
       : noteCell
-        ? colorizeNote(cell, laneChannel, isInvisibleNote, noteUnderline)
+        ? colorizeNote(cell, laneChannel, isInvisibleNote, noteUnderline, noteColors?.[index])
         : value === MEASURE_LINE_SYMBOL
           ? colorizeMeasureLine(cell)
           : isLaneFill || isLaneCeiling
@@ -227,6 +242,7 @@ export function renderMeasureRow(
   noteHeight: TUINoteHeight = DEFAULT_TUI_NOTE_HEIGHT,
   laneHighlightRatios: Map<number, number> = new Map<number, number>(),
   sourceChannels?: string[],
+  noteColors?: readonly RGBColor[],
 ): string {
   return renderStructuredLaneRow(
     values,
@@ -236,6 +252,7 @@ export function renderMeasureRow(
     noteHeight,
     laneHighlightRatios,
     sourceChannels,
+    noteColors,
     renderMeasureLaneCell,
     (cells) => renderMeasureSection(cells),
   );
@@ -251,7 +268,8 @@ function renderMeasureLaneCell(
   value: string,
   laneWidth: number,
   sourceChannel: string,
-  noteHeight: TUINoteHeight = DEFAULT_TUI_NOTE_HEIGHT,
+  noteHeight: TUINoteHeight,
+  noteColor: RGBColor | undefined,
 ): string {
   const safeWidth = Math.max(1, laneWidth);
   const noteCell = resolveNoteLikeLaneCell(value);
@@ -261,6 +279,7 @@ function renderMeasureLaneCell(
       sourceChannel,
       noteCell.invisible,
       noteCell.underline,
+      noteColor,
     );
   }
   if (value === MINE_NOTE_SYMBOL) {
@@ -277,6 +296,7 @@ export function renderJudgeRow(
   noteHeight: TUINoteHeight = DEFAULT_TUI_NOTE_HEIGHT,
   laneHighlightRatios: Map<number, number> = new Map<number, number>(),
   sourceChannels?: string[],
+  noteColors?: readonly RGBColor[],
 ): string {
   return renderStructuredLaneRow(
     values,
@@ -286,6 +306,7 @@ export function renderJudgeRow(
     noteHeight,
     laneHighlightRatios,
     sourceChannels,
+    noteColors,
     renderJudgeLaneCell,
     renderJudgeSection,
   );
@@ -299,6 +320,7 @@ function renderStructuredLaneRow(
   noteHeight: TUINoteHeight,
   laneHighlightRatios: ReadonlyMap<number, number>,
   sourceChannels: string[] | undefined,
+  noteColors: readonly RGBColor[] | undefined,
   renderCell: StructuredLaneCellRenderer,
   renderSectionCells: StructuredLaneSectionRenderer,
 ): string {
@@ -307,7 +329,7 @@ function renderStructuredLaneRow(
     for (let index = startIndex; index < endIndex; index += 1) {
       const laneWidth = laneWidths[index] ?? DEFAULT_LANE_WIDTH;
       const channel = resolveLaneRenderChannel(index, channels, sourceChannels);
-      let cell = renderCell(values[index] ?? LANE_FILL_SYMBOL, laneWidth, channel, noteHeight);
+      let cell = renderCell(values[index] ?? LANE_FILL_SYMBOL, laneWidth, channel, noteHeight, noteColors?.[index]);
       const highlightRatio = laneHighlightRatios.get(index);
       if (highlightRatio !== undefined) {
         cell = highlightCell(cell, channel, highlightRatio);
@@ -338,7 +360,8 @@ function renderJudgeLaneCell(
   value: string,
   laneWidth: number,
   sourceChannel: string,
-  noteHeight: TUINoteHeight = DEFAULT_TUI_NOTE_HEIGHT,
+  noteHeight: TUINoteHeight,
+  noteColor: RGBColor | undefined,
 ): string {
   const safeWidth = Math.max(1, laneWidth);
   const noteCell = resolveNoteLikeLaneCell(value);
@@ -348,6 +371,7 @@ function renderJudgeLaneCell(
       sourceChannel,
       noteCell.invisible,
       noteCell.underline,
+      noteColor,
     );
   }
   if (value === MINE_NOTE_SYMBOL) {
@@ -577,9 +601,18 @@ function colorizeLaneLabel(symbol: string): string {
   return colorizeText(symbol, LANE_LABEL_RGB);
 }
 
-function colorizeNote(symbol: string, channel: string, invisible = false, underline = false): string {
+function colorizeNote(
+  symbol: string,
+  channel: string,
+  invisible: boolean,
+  underline: boolean,
+  color?: RGBColor,
+): string {
   if (invisible) {
     return colorizeText(symbol, INVISIBLE_NOTE_RGB, undefined, underline);
+  }
+  if (color) {
+    return colorizeText(symbol, color, undefined, underline);
   }
   if (RED_NOTE_CHANNELS.has(channel)) {
     return colorizeText(symbol, RED_NOTE_RGB, undefined, underline);

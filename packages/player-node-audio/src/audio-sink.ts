@@ -50,11 +50,22 @@ export interface WebAudioBufferSourceLike {
   onended?: (() => void) | null;
 }
 
+interface WebAudioScriptProcessorNodeLike {
+  connect: (destination: unknown) => unknown;
+  disconnect?: () => void;
+  onaudioprocess: ((event: { outputBuffer: WebAudioBufferLike }) => void) | null;
+}
+
 export interface WebAudioContextLike {
   readonly currentTime: number;
   readonly destination: unknown;
   createBuffer: (numberOfChannels: number, length: number, sampleRate: number) => WebAudioBufferLike;
   createBufferSource: () => WebAudioBufferSourceLike;
+  createScriptProcessor?: (
+    bufferSize: number,
+    inputChannels: number,
+    outputChannels: number,
+  ) => WebAudioScriptProcessorNodeLike;
   close?: () => Promise<void>;
   suspend?: () => Promise<void>;
   resume?: () => Promise<void>;
@@ -106,7 +117,188 @@ export async function createNodeAudioSink(options: AudioSinkCreateOptions): Prom
     throwIfAborted(options.signal);
   }
 
+  // Bun uses a persistent native node to avoid accumulating per-chunk audio sources.
+  if ('Bun' in globalThis && context.createScriptProcessor && options.channels <= 2) {
+    return createNodeWebAudioScriptSink(context, options);
+  }
+
   return createWebAudioSink('node', context, options);
+}
+
+function createNodeWebAudioScriptSink(context: WebAudioContextLike, options: AudioSinkCreateOptions): AudioSink {
+  const channels = Math.max(1, Math.floor(options.channels));
+  // Give the Bun callback more time to deliver each block when the gameplay worker is busy.
+  const minimumBufferSeconds = options.mode === 'manual' ? 0.01 : 0.04;
+  const bufferSize = resolveScriptProcessorBufferSize(
+    Math.max(options.samplesPerFrame || 0, options.sampleRate * minimumBufferSeconds),
+  );
+  // node-web-audio-api currently rejects zero input channels even though this source-only node never reads input.
+  const node = context.createScriptProcessor!(bufferSize, 1, channels);
+  const capacity = Math.max(bufferSize * 8, Math.ceil(options.sampleRate * 0.25));
+  const leftRing = new Float32Array(capacity);
+  const rightRing = new Float32Array(capacity);
+  const errorListeners = new Set<() => void>();
+  const highWaterFrames = Math.max(
+    bufferSize * 4,
+    Math.ceil(options.sampleRate * 0.15),
+    Math.ceil((options.sampleRate * WEBAUDIO_HIGH_WATER_MS) / 1000),
+  );
+  const lowWaterFrames = Math.max(
+    bufferSize * 2,
+    Math.min(highWaterFrames - 1, Math.ceil((options.sampleRate * WEBAUDIO_LOW_WATER_MS) / 1000)),
+  );
+  let readIndex = 0;
+  let writeIndex = 0;
+  let queuedFrameCount = 0;
+  let closed = false;
+
+  const emitError = (): void => {
+    for (const listener of errorListeners) {
+      listener();
+    }
+  };
+
+  const copyFromRing = (target: Float32Array, ring: Float32Array, frameCount: number): void => {
+    const firstLength = Math.min(frameCount, capacity - readIndex);
+    target.set(ring.subarray(readIndex, readIndex + firstLength), 0);
+    if (firstLength < frameCount) {
+      target.set(ring.subarray(0, frameCount - firstLength), firstLength);
+    }
+  };
+
+  node.onaudioprocess = (event) => {
+    const outputLeft = event.outputBuffer.getChannelData(0);
+    const outputRight = channels > 1 ? event.outputBuffer.getChannelData(1) : outputLeft;
+    const outputFrames = Math.min(outputLeft.length, outputRight.length);
+    const readableFrames = closed ? 0 : Math.min(outputFrames, queuedFrameCount);
+    try {
+      if (readableFrames > 0) {
+        copyFromRing(outputLeft, leftRing, readableFrames);
+        if (channels > 1) {
+          copyFromRing(outputRight, rightRing, readableFrames);
+        }
+        readIndex = (readIndex + readableFrames) % capacity;
+        queuedFrameCount -= readableFrames;
+      }
+      if (readableFrames < outputFrames) {
+        outputLeft.fill(0, readableFrames);
+        if (channels > 1) {
+          outputRight.fill(0, readableFrames);
+        }
+      }
+    } catch {
+      outputLeft.fill(0);
+      if (channels > 1) {
+        outputRight.fill(0);
+      }
+      emitError();
+    }
+  };
+  node.connect(context.destination);
+
+  const writePCM = (chunk: Uint8Array): boolean => {
+    if (closed || chunk.byteLength <= 0) {
+      return true;
+    }
+    const bytesPerFrame = channels * 2;
+    const frameCount = Math.floor(chunk.byteLength / bytesPerFrame);
+    if (frameCount <= 0) {
+      return true;
+    }
+    // Refuse an anomalously large write rather than overwrite audio that has not played yet.
+    if (frameCount > capacity - queuedFrameCount) {
+      emitError();
+      return false;
+    }
+    try {
+      const pcm = new Int16Array(chunk.buffer, chunk.byteOffset, frameCount * channels);
+      for (let frame = 0; frame < frameCount; frame += 1) {
+        const targetIndex = (writeIndex + frame) % capacity;
+        const sourceIndex = frame * channels;
+        leftRing[targetIndex] = pcm[sourceIndex]! / 32768;
+        rightRing[targetIndex] = channels > 1 ? pcm[sourceIndex + 1]! / 32768 : leftRing[targetIndex]!;
+      }
+      writeIndex = (writeIndex + frameCount) % capacity;
+      queuedFrameCount += frameCount;
+      return queuedFrameCount <= highWaterFrames;
+    } catch {
+      emitError();
+      return false;
+    }
+  };
+
+  const closeContext = async (): Promise<void> => {
+    if (closed) {
+      return;
+    }
+    closed = true;
+    queuedFrameCount = 0;
+    node.onaudioprocess = null;
+    errorListeners.clear();
+    try {
+      node.disconnect?.();
+    } catch {
+      // noop
+    }
+    await closeContextSafely(context);
+  };
+
+  return {
+    runtime: 'node',
+    engine: 'webaudio',
+    label: 'node-webaudio-script-stream',
+    write: writePCM,
+    waitWritable: async (shouldStop: () => boolean) => {
+      while (!shouldStop() && !closed && queuedFrameCount > lowWaterFrames) {
+        await delay(1);
+      }
+    },
+    end: async () => {
+      while (!closed && queuedFrameCount > 0) {
+        await delay(1);
+      }
+      await closeContext();
+    },
+    destroy: () => {
+      void closeContext();
+    },
+    onError: (listener: () => void) => {
+      errorListeners.add(listener);
+    },
+    getClockState: () => {
+      const outputSeconds = Math.max(0, context.currentTime);
+      return {
+        outputSeconds,
+        scheduledSeconds: outputSeconds + queuedFrameCount / options.sampleRate,
+      };
+    },
+    suspend: async () => {
+      if (closed) {
+        return;
+      }
+      try {
+        await context.suspend?.();
+      } catch {
+        emitError();
+      }
+    },
+    resume: async () => {
+      if (closed) {
+        return;
+      }
+      try {
+        await context.resume?.();
+      } catch {
+        emitError();
+      }
+    },
+  };
+}
+
+function resolveScriptProcessorBufferSize(requestedFrames: number): number {
+  const validSizes = [256, 512, 1_024, 2_048, 4_096, 8_192, 16_384] as const;
+  const safeRequested = Number.isFinite(requestedFrames) ? Math.max(256, Math.floor(requestedFrames)) : 1_024;
+  return validSizes.find((size) => size >= safeRequested) ?? 16_384;
 }
 
 function createWebAudioSink(

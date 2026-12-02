@@ -72,6 +72,16 @@ describe('convertImageToSourceFrame', () => {
     expect([...convertImageToSourceFrame(image, 'bmson-layer').opaqueMask]).toEqual([1, 1]);
   });
 
+  test.each([
+    ['layer', [0, 1]],
+    ['base', [1, 1]],
+    ['bmson-layer', [1, 1]],
+    ['exbmp', [1, 1]],
+  ] as const)('handles pure black and near-black JPEG pixels in %s mode', (mode, mask) => {
+    const image = createImage('jpeg', 2, [0, 0, 0, 255, 1, 1, 1, 255]);
+    expect([...convertImageToSourceFrame(image, mode).opaqueMask]).toEqual(mask);
+  });
+
   test('trims the black borders of a video frame', () => {
     const frame = convertImageToSourceFrame(
       createImage('video', 3, [0, 0, 0, 255, 200, 100, 50, 255, 0, 0, 0, 255]),

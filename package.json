@@ -36,7 +36,9 @@
     "audio-render": "pnpm --filter @be-music/chart-audio-renderer run dev",
     "parse": "pnpm --filter @be-music/chart-parser run dev",
     "stringify": "pnpm --filter @be-music/chart-writer run dev",
-    "prepare": "vp config"
+    "prepare": "vp config",
+    "player:bun": "pnpm --filter @be-music/player-terminal run build:bun",
+    "player:bun:universal": "pnpm run player:bun --target bun-darwin-universal"
   },
   "devDependencies": {
     "@be-music/audio-sample": "workspace:*",

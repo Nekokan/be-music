@@ -69,11 +69,8 @@ import {
   clearPlayLoadingStageFileImage,
 } from './play-loading-screen.ts';
 import { type PlayedChartResult, showResultScreen } from './result-screen.ts';
-import {
-  type SelectChartInteractivelyResult,
-  sanitizeMetadataText,
-  selectChartInteractively,
-} from './music-select-screen.ts';
+import { type SelectChartInteractivelyResult, selectChartInteractively } from './music-select-screen.ts';
+import { sanitizeMetadataText } from '../chart-metadata.ts';
 
 export {
   applyPersistedPlayerConfigToArgs,

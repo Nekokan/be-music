@@ -185,6 +185,7 @@ export function selectFrameFromSource(source: FrameSource | undefined, seconds: 
     };
   }
 
+  source.updateStreamingPosition?.(seconds);
   if (source.frames.length === 0) {
     return {
       frame: undefined,
