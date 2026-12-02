@@ -425,6 +425,7 @@ function serializeUIRuntimeInit(context: CreatePlayerUIRuntimeContext): NodeGame
     baseDir: context.baseDir,
     kittyGraphics: Boolean(initData.playOptions.kittyGraphics),
     videoBGAStreaming: context.videoBGAStreaming !== false,
+    startAtSeconds: initData.playOptions.startAtSeconds,
     keyBoundBGACues: context.keyBoundBGACues,
     bmsonBGACues: context.bmsonBGACues,
     initialFrame: context.uiSignals.getFrame(),

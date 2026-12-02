@@ -8,6 +8,7 @@ import type { ImageResizeAlgorithm, TUINoteHeight } from '@be-music/player-engin
 import type { PlayerUIFramePatch } from './ui-frame-patch.ts';
 
 export interface NodeUIWorkerInitData {
+  startAtSeconds?: number;
   keyBoundBGACues?: readonly KeyBoundBGACue[];
   bmsonBGACues?: readonly BmsonBGAEventCue[];
   json: BeMusicJSON;

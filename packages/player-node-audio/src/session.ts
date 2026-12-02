@@ -185,6 +185,8 @@ export async function createNodeAudioSession({
   let paused = false;
   let playbackTask: Promise<void> | undefined;
   const activeVoices: ActiveVoice[] = [];
+  const seekOffsetsBySlot = new Map<string, number>();
+  const seekOffsetsBySlice = new Map<string, number>();
   let currentBGMDynamicGain = 1;
   let currentPlayDynamicGain = 1;
 
@@ -216,6 +218,91 @@ export async function createNodeAudioSession({
     if (playbackTask) {
       await Promise.race([playbackTask.catch(() => undefined), delay(300)]);
     }
+  };
+
+  const triggerEvent = (event: BeMusicEvent, offsetSeconds?: number): void => {
+    if (closed || draining || abortRequested) {
+      return;
+    }
+    const normalizedChannel = normalizeChannel(event.channel);
+    if (isBMSDynamicVolumeChangeChannel(normalizedChannel)) {
+      const dynamicGain = parseBMSDynamicVolumeGain(event.value);
+      if (dynamicGain === undefined) {
+        return;
+      }
+      if (isBMSKeyVolumeChangeChannel(normalizedChannel)) {
+        currentPlayDynamicGain = dynamicGain;
+      } else if (isBmsBGMVolumeChangeChannel(normalizedChannel)) {
+        currentBGMDynamicGain = dynamicGain;
+      }
+      return;
+    }
+    if (paused && offsetSeconds === undefined) return;
+    if (lnobjEndEvents.has(event)) {
+      return;
+    }
+    const normalized = normalizeObjectKey(event.value, runtimeSampleIdBase, json.sourceFormat === 'bmson');
+    const sample = samplesByKey.get(normalized);
+    if (!sample) {
+      return;
+    }
+    const playback = eventPlaybackMap.get(event);
+    const window = resolveVoiceFrameWindow(sample.left.length, sample.sampleRate, playback);
+    if (!window) {
+      return;
+    }
+    const elapsed = Number.isFinite(offsetSeconds) ? Math.max(0, offsetSeconds ?? 0) : 0;
+    const monophonic = usesMonophonicWAVPlayback(json, normalized);
+    const sliceId = playback?.sliceId;
+    if (offsetSeconds !== undefined) {
+      // The engine rebuilds background and judged sounds separately. A newer trigger still cuts an older one even
+      // when the newer sound has already ended by the seek target.
+      if (monophonic && elapsed > (seekOffsetsBySlot.get(normalized) ?? Infinity)) return;
+      if (sliceId && elapsed >= (seekOffsetsBySlice.get(sliceId) ?? Infinity)) return;
+      if (monophonic) seekOffsetsBySlot.set(normalized, elapsed);
+      if (sliceId) seekOffsetsBySlice.set(sliceId, elapsed);
+    } else {
+      seekOffsetsBySlot.clear();
+      seekOffsetsBySlice.clear();
+    }
+    if (monophonic) {
+      removeActiveVoicesInPlace(activeVoices, (voice) => voice.sampleKey === normalized);
+    }
+    // Keep the slice's original envelope and end; move only its read head.
+    const rate = playback?.rate !== undefined && playback.rate > 0 ? playback.rate : 1;
+    window.position += Math.round(elapsed * sample.sampleRate * rate);
+    const startSeconds = output.getClockState().outputSeconds - (elapsed * runtimeSampleRate) / sampleRate;
+    if (sliceId) {
+      if (
+        offsetSeconds === undefined &&
+        activeVoices.some((voice) => voice.sliceId === sliceId && voice.startSeconds === startSeconds)
+      ) {
+        return;
+      }
+      removeActiveVoicesInPlace(activeVoices, (voice) => voice.sliceId === sliceId);
+    }
+    if (window.position >= window.endPosition) return;
+    const isPlayLaneSound = playsAtKeysoundVolume(normalizedChannel, event);
+    const voiceGain =
+      (isPlayLaneSound ? playVolume : bgmVolume) *
+      (isPlayLaneSound ? currentPlayDynamicGain : currentBGMDynamicGain) *
+      (playback?.gain ?? 1);
+    if (voiceGain <= 0) {
+      return;
+    }
+    const balance = resolveStereoBalance(playback?.pan ?? 0);
+    activeVoices.push({
+      sample,
+      ...window,
+      channel: normalizedChannel,
+      sampleKey: normalized,
+      samplePath: wavResources[normalized],
+      sliceId,
+      startSeconds,
+      gain: voiceGain,
+      ...(rate !== 1 ? { rate } : {}),
+      ...(balance.left !== 1 || balance.right !== 1 ? { leftGain: balance.left, rightGain: balance.right } : {}),
+    });
   };
 
   return {
@@ -258,67 +345,14 @@ export async function createNodeAudioSession({
     },
     getActiveAudioFiles: () => collectActiveAudioFileNames(activeVoices),
     getActiveAudioVoiceCount: () => activeVoices.length,
-    triggerEvent: (event: BeMusicEvent) => {
-      if (draining || abortRequested || paused) {
-        return;
-      }
-      const normalizedChannel = normalizeChannel(event.channel);
-      if (isBMSDynamicVolumeChangeChannel(normalizedChannel)) {
-        const dynamicGain = parseBMSDynamicVolumeGain(event.value);
-        if (dynamicGain === undefined) {
-          return;
-        }
-        if (isBMSKeyVolumeChangeChannel(normalizedChannel)) {
-          currentPlayDynamicGain = dynamicGain;
-        } else if (isBmsBGMVolumeChangeChannel(normalizedChannel)) {
-          currentBGMDynamicGain = dynamicGain;
-        }
-        return;
-      }
-      if (lnobjEndEvents.has(event)) {
-        return;
-      }
-      const normalized = normalizeObjectKey(event.value, runtimeSampleIdBase, json.sourceFormat === 'bmson');
-      const sample = samplesByKey.get(normalized);
-      if (!sample) {
-        return;
-      }
-      const playback = eventPlaybackMap.get(event);
-      const window = resolveVoiceFrameWindow(sample.left.length, sample.sampleRate, playback);
-      if (!window) {
-        return;
-      }
-      if (usesMonophonicWAVPlayback(json, normalized)) {
-        removeActiveVoicesInPlace(activeVoices, (voice) => voice.sampleKey === normalized);
-      }
-      const startSeconds = output.getClockState().outputSeconds;
-      if (playback?.sliceId) {
-        if (activeVoices.some((voice) => voice.sliceId === playback.sliceId && voice.startSeconds === startSeconds)) {
-          return;
-        }
-        removeActiveVoicesInPlace(activeVoices, (voice) => voice.sliceId === playback.sliceId);
-      }
-      const isPlayLaneSound = playsAtKeysoundVolume(normalizedChannel, event);
-      const voiceGain =
-        (isPlayLaneSound ? playVolume : bgmVolume) *
-        (isPlayLaneSound ? currentPlayDynamicGain : currentBGMDynamicGain) *
-        (playback?.gain ?? 1);
-      if (voiceGain <= 0) {
-        return;
-      }
-      const balance = resolveStereoBalance(playback?.pan ?? 0);
-      activeVoices.push({
-        sample,
-        ...window,
-        channel: normalizeChannel(event.channel),
-        sampleKey: normalized,
-        samplePath: wavResources[normalized],
-        sliceId: playback?.sliceId,
-        startSeconds,
-        gain: voiceGain,
-        ...(playback?.rate !== undefined && playback.rate > 0 && playback.rate !== 1 ? { rate: playback.rate } : {}),
-        ...(balance.left !== 1 || balance.right !== 1 ? { leftGain: balance.left, rightGain: balance.right } : {}),
-      });
+    triggerEvent: (event) => triggerEvent(event),
+    triggerEventAt: (event, offsetSeconds) => triggerEvent(event, offsetSeconds),
+    seek: () => {
+      activeVoices.length = 0;
+      seekOffsetsBySlot.clear();
+      seekOffsetsBySlice.clear();
+      currentBGMDynamicGain = 1;
+      currentPlayDynamicGain = 1;
     },
     stopChannel:
       mode === 'manual'

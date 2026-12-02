@@ -36,6 +36,7 @@ export interface CLIArgs {
   limiterCeilingDb?: number;
   limiterReleaseMs?: number;
   speed?: number;
+  measure?: number;
   uiFPS: number;
   tuiVisibleNotesLimit: number;
   tuiNoteHeight: TUINoteHeight;
@@ -225,6 +226,12 @@ function consumeCLIValueArg(args: CLIArgs, rawArgs: string[], index: number): nu
   const rawValue = rawArgs[index + 1];
 
   switch (token) {
+    case '--measure':
+      if (rawValue === undefined || !/^\d+$/.test(rawValue) || Number(rawValue) > 999) {
+        throw new Error('--measure expects an integer from 0 to 999');
+      }
+      args.measure = Number(rawValue);
+      return index + 1;
     case '--speed':
       args.speed = Number.parseFloat(rawValue);
       return index + 1;
@@ -431,12 +438,13 @@ function parseImageResizeAlgorithmArg(raw: string | undefined): ImageResizeAlgor
 export function printUsage(): void {
   process.stdout.write(
     [
-      'Usage: bms-player <input.(bms|bme|bml|pms|bmson|n2s|lrs|json)|directory> [options]',
+      'Usage: be-music-player <input.(bms|bme|bml|pms|bmson|n2s|lrs|json)|directory> [options]',
       '',
       'Essential options:',
       '  --auto                    Enable auto play mode (default: off)',
       '  --auto-scratch            Enable scratch auto mode (16ch/26ch only)',
       '  --speed <rate>            Playback speed multiplier (default: 1)',
+      '  --measure <0-999>         Start at a zero-based measure, seeking earlier audio and video',
       `  --tui-fps <value>        Target TUI refresh rate while playing (default: ${DEFAULT_TUI_FPS})`,
       `  --tui-visible-notes-limit <count>  Max notes considered in the visible render window (default: ${DEFAULT_TUI_VISIBLE_NOTES_LIMIT})`,
       `  --tui-note-height <level> Height of regular notes and judge line: 1-8, or full/half aliases (default: ${DEFAULT_TUI_NOTE_HEIGHT})`,

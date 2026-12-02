@@ -22,7 +22,8 @@ export interface VideoFrameSource {
   frames: TimedANSIFrame[];
   durationSeconds?: number;
   ensureStreaming?: () => void;
-  updateStreamingPosition?: (seconds: number) => void;
+  /** Decode through this media time (or EOF) before a play starts partway. */
+  waitForFrame?: (seconds: number) => Promise<void>;
 }
 
 export type FrameSource = StaticFrameSource | VideoFrameSource;
@@ -152,7 +153,7 @@ export function mapFrameSource(source: FrameSource, transform: (frame: ANSIFrame
       return source.durationSeconds;
     },
     ensureStreaming: () => source.ensureStreaming?.(),
-    updateStreamingPosition: (seconds) => source.updateStreamingPosition?.(seconds),
+    waitForFrame: (seconds) => source.waitForFrame?.(seconds) ?? Promise.resolve(),
     get frames() {
       for (let index = mappedFrames.length; index < source.frames.length; index += 1) {
         const upstream = source.frames[index]!;

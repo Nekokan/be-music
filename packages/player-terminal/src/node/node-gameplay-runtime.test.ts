@@ -204,6 +204,7 @@ describe('node gameplay runtime', () => {
     expect(uiRuntimeState.context?.tuiNoteHeight).toBe(8);
     expect(uiRuntimeState.context?.imageResizeAlgorithm).toBe('nearest');
     expect(uiRuntimeState.context?.videoBGAStreaming).toBe(true);
+    expect(uiRuntimeState.context?.startAtSeconds).toBe(12);
     expect(uiRuntimeState.context?.keyBoundBGACues).toEqual(createUIInit().keyBoundBGACues);
     expect(uiRuntimeState.context?.bmsonBGACues).toEqual(createUIInit().bmsonBGACues);
     expect(uiRuntimeState.context?.initialFrame).toMatchObject({
@@ -361,6 +362,7 @@ function createOptions(
 
 function createUIInit() {
   return {
+    startAtSeconds: 12,
     json: createEmptyJSON('bms'),
     mode: 'MANUAL' as const,
     laneDisplayMode: '7 KEY',

@@ -37,6 +37,7 @@ export interface NodeUIRuntimeOptions {
   randomPatternSummary?: string;
   kittyGraphics?: boolean;
   videoBGAStreaming?: boolean;
+  startAtSeconds?: number;
   stateSignals?: PlayerStateSignals;
   uiSignals?: PlayerUISignalBus;
   initialFrame?: ReturnType<PlayerUISignalBus['getFrame']>;
@@ -297,6 +298,7 @@ function createWorkerInitData(options: NodeUIRuntimeOptions): NodeUIWorkerInitDa
     baseDir: options.baseDir,
     kittyGraphics: options.kittyGraphics,
     videoBGAStreaming: options.videoBGAStreaming,
+    startAtSeconds: options.startAtSeconds,
     keyBoundBGACues: options.keyBoundBGACues,
     bmsonBGACues: options.bmsonBGACues,
     useAlternateScreen: shouldUseAlternateScreen(process.platform),

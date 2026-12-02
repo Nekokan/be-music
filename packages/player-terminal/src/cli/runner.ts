@@ -10,7 +10,7 @@ import {
   type Logger,
   type LogLevel,
 } from '@be-music/shared-utils/log';
-import type { BeMusicPlayLevel } from '@be-music/chart-source';
+import type { BeMusicJSON, BeMusicPlayLevel } from '@be-music/chart-source';
 import { parseChartFile } from '@be-music/chart-parser';
 import { renderJSON, writeAudioFile } from '@be-music/chart-audio-renderer';
 import {
@@ -769,7 +769,10 @@ async function playChartOnce(chartPath: string, args: CLIArgs): Promise<PlayedCh
         randomDraws: playChart.randomDraws,
         mode: effectivePlayMode === 'auto' ? 'auto' : 'manual',
         autoScratch: effectivePlayMode === 'auto-scratch',
-        playOptions,
+        playOptions:
+          args.measure === undefined
+            ? playOptions
+            : { ...playOptions, startAtSeconds: resolveMeasureStartSeconds(playChart.chart, chartPath, args.measure) },
         signal: playbackLoadingAbortCapture?.signal,
         writeOutput: (text: string): void => {
           process.stdout.write(text);
@@ -838,6 +841,12 @@ async function playChartOnce(chartPath: string, args: CLIArgs): Promise<PlayedCh
     rankLabel: resolvedChartMetadata?.rankLabel ?? resolveDisplayedJudgeRankLabel(json),
     playLevel: resolvedChartMetadata?.playLevel ?? resolveDisplayedPlayLevelValue(json),
   };
+}
+
+function resolveMeasureStartSeconds(chart: BeMusicJSON, chartPath: string, measure: number): number {
+  const { beatResolver, timing } = resolveChart(chart, { chartPath });
+  const beat = beatResolver.measureToBeat(measure, 0);
+  return timing.reversal && beat >= timing.reversal.beat ? timing.reversal.seconds : timing.beatToSeconds(beat);
 }
 
 function createPlayOptionsFromCLIArgs(args: CLIArgs, chartPath: string) {

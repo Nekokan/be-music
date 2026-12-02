@@ -47,7 +47,9 @@ sequenceDiagram
   E-->>S: frame(T, generation, clock)
 ```
 
-The work lands in phases: the engine command for AUTO play (this decision's first step); the host taking its state from the snapshot; the browser session on the command, with the view clock derived from frames and the relaunch path deleted; replays; manual practice; courses, NONSTOP, the intro gate and the hold after the chart. These phases are implemented. The terminal player follows later.
+The work lands in phases: the engine command for AUTO play (this decision's first step); the host taking its state from the snapshot; the browser session on the command, with the view clock derived from frames and the relaunch path deleted; replays; manual practice; courses, NONSTOP, the intro gate and the hold after the chart.
+
+The terminal player's `--measure` option uses the initial seek. It resolves the measure against the selected chart branch and prepares streamed BGA frames at the elapsed cue positions before playback. A manual seek also resumes ringing AUTO SCRATCH keysounds. The practice score starts fresh.
 
 ## Trade-offs
 
