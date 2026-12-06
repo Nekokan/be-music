@@ -193,122 +193,57 @@ async function loadVideoAsFrameSource(
     return frames.length > 0 ? source : undefined;
   }
 
-  void decodeVideoFramesStream(
-    videoPath,
-    (frame) => {
-      appendFrame(frame);
-      settleHasFirstFrame(true);
-    },
-    signal,
-    {
-      onReady: (info) => {
-        source.durationSeconds = info.durationSeconds;
-      },
-      stopAfterFirstFrame: true,
-    },
-  )
-    .then((decoded) => {
-      if (decoded) {
-        source.durationSeconds = decoded.durationSeconds;
-      }
-      settleHasFirstFrame(frames.length > 0);
-    })
-    .catch((error) => {
-      if (isAbortError(error)) {
-        if (!firstFrameSettled) {
-          firstFrameSettled = true;
-          rejectFirstFrame?.(error);
-        }
-        return;
-      }
-      settleHasFirstFrame(false);
-    });
-
-  const hasFirstFrame = await firstFramePromise;
-  throwIfAborted(signal);
-  if (!hasFirstFrame) {
-    return undefined;
-  }
-
-  let streamingStarted = false;
+  const prebufferSeconds = 2;
+  let started = false;
+  let requestedSeconds = -Infinity;
+  let releaseBuffer: (() => void) | undefined;
+  let bufferedThroughSeconds = 0;
   let streamingFinished = false;
   let streamingError: unknown;
   const waiters: Array<{ seconds: number; resolve: () => void; reject: (error: unknown) => void }> = [];
+
+  const continueIfNeeded = (): void => {
+    if (waiters.length > 0 || (started && requestedSeconds >= bufferedThroughSeconds - prebufferSeconds)) {
+      releaseBuffer?.();
+      releaseBuffer = undefined;
+    }
+  };
   const settleWaiters = (): void => {
     for (let index = waiters.length - 1; index >= 0; index -= 1) {
       const waiter = waiters[index]!;
-      // Read one frame past the target so selection has its complete interval, including duplicate timestamps.
+      // Wait for a frame past the target or EOF so selection includes every frame at the requested timestamp.
       if (!streamingFinished && (frames.at(-1)?.seconds ?? 0) <= waiter.seconds) continue;
       waiters.splice(index, 1);
-      if (streamingError) waiter.reject(streamingError);
+      if (streamingError !== undefined) waiter.reject(streamingError);
       else waiter.resolve();
     }
   };
+  source.ensureStreaming = () => {
+    started = true;
+    continueIfNeeded();
+  };
+  source.updateStreamingPosition = (seconds) => {
+    requestedSeconds = Math.max(requestedSeconds, seconds);
+    continueIfNeeded();
+  };
   source.waitForFrame = async (seconds) => {
     throwIfAborted(signal);
-    source.ensureStreaming?.();
     await new Promise<void>((resolve, reject) => {
       waiters.push({ seconds, resolve, reject });
       settleWaiters();
+      continueIfNeeded();
     });
     throwIfAborted(signal);
-  };
-  source.ensureStreaming = () => {
-    if (streamingStarted) {
-      return;
-    }
-    streamingStarted = true;
-    void (async () => {
-      let skipFrameCount = frames.length;
-      try {
-        throwIfAborted(signal);
-        const decoded = await decodeVideoFramesToSourceFramesInWorker(
-          videoPath,
-          mode,
-          (frame) => {
-            if (skipFrameCount > 0) {
-              skipFrameCount -= 1;
-              return;
-            }
-            frames.push({
-              seconds: frame.seconds,
-              frame: {
-                width: frame.width,
-                height: frame.height,
-                rgb: frame.rgb,
-                opaqueMask: frame.opaqueMask,
-                ...(frame.alpha ? { alpha: frame.alpha } : {}),
-              },
-            });
-            settleWaiters();
-          },
-          signal,
-          {
-            preserveVideoBorders,
-            onReady: (info) => {
-              source.durationSeconds = info.durationSeconds;
-            },
-          },
-        );
-        if (decoded) {
-          source.durationSeconds = decoded.durationSeconds;
-        }
-      } catch (error) {
-        if (isAbortError(error)) {
-          streamingError = error;
-        }
-      } finally {
-        streamingFinished = true;
-        settleWaiters();
-      }
-    })();
   };
 
   await new Promise<void>((resolve, reject) => {
     void decodeVideoFramesToSourceFramesInWorker(
       videoPath,
       mode,
-      ({ seconds, ...frame }) => frames.push({ seconds, frame }),
+      ({ seconds, ...frame }) => {
+        frames.push({ seconds, frame });
+        settleWaiters();
+      },
       signal,
       {
         preserveVideoBorders,
@@ -334,11 +269,15 @@ async function loadVideoAsFrameSource(
           resolve();
         },
         (error: unknown) => {
-          if (isAbortError(error)) reject(error);
-          else resolve();
+          if (isAbortError(error)) {
+            streamingError = error;
+            reject(error);
+          } else resolve();
         },
       )
       .finally(() => {
+        streamingFinished = true;
+        settleWaiters();
         releaseBuffer?.();
         releaseBuffer = undefined;
       });
