@@ -813,6 +813,52 @@ describe('player bga', () => {
     }
   });
 
+  test('player bga: prebuffers through the requested start position using the same worker', async () => {
+    const baseDir = await mkdtemp(join(tmpdir(), 'be-music-bga-video-start-'));
+    const reachedPlaybackBuffer = vi.fn();
+    try {
+      await writeFile(join(baseDir, 'streaming.mp4'), '');
+      const initialWorkerDecodeCallCount = decodeVideoFramesToSourceFramesInWorkerMock.mock.calls.length;
+      decodeVideoFramesToSourceFramesInWorkerMock.mockImplementationOnce(
+        async (_videoPath, _mode, onFrame, _signal, options) => {
+          const frame = (seconds: number, r: number, g: number, b: number) => ({
+            seconds,
+            width: 320,
+            height: 240,
+            ...createSolidSourceVideoFrame(320, 240, { r, g, b }),
+          });
+          options?.onReady?.({ codecName: 'h264', durationSeconds: 6 });
+          onFrame(frame(0, 255, 0, 0));
+          onFrame(frame(2, 0, 0, 255));
+          await options?.prebuffer?.waitForPlayback(2);
+          onFrame(frame(3, 0, 255, 0));
+          await options?.prebuffer?.waitForPlayback(3);
+          onFrame(frame(4, 255, 0, 0));
+          await options?.prebuffer?.waitForPlayback(4);
+          reachedPlaybackBuffer();
+          return { codecName: 'h264', frameCount: 4, durationSeconds: 6 };
+        },
+      );
+
+      const json = createEmptyJSON('bms');
+      json.resources.bmp['01'] = 'streaming.mp4';
+      json.events = [{ measure: 0, channel: '04', position: [0, 1], value: '01' }];
+      const renderer = (await createBgaANSIRenderer(json, {
+        baseDir,
+        width: 40,
+        height: 20,
+        startAtSeconds: 3.5,
+      }))!;
+      expect(parseANSIPixels(renderer.getANSILines(3.5) ?? [])[10]?.[20]).toEqual({ r: 0, g: 255, b: 0 });
+      expect(reachedPlaybackBuffer).not.toHaveBeenCalled();
+      renderer.startStreaming();
+      await vi.waitFor(() => expect(reachedPlaybackBuffer).toHaveBeenCalledOnce());
+      expect(decodeVideoFramesToSourceFramesInWorkerMock.mock.calls.length - initialWorkerDecodeCallCount).toBe(1);
+    } finally {
+      await rm(baseDir, { recursive: true, force: true });
+    }
+  });
+
   test('player bga: waits for full video decode when streaming is disabled', async () => {
     const baseDir = await mkdtemp(join(tmpdir(), 'be-music-bga-video-legacy-'));
     let releaseRemainingFrames: (() => void) | undefined;
